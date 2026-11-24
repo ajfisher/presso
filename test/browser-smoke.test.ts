@@ -1098,6 +1098,7 @@ vars:
       await failedAdvance;
       await expectCurrentSlide(deckPage, 11);
       await deckPage.context().setOffline(false);
+      await deckPage.evaluate(() => window.dispatchEvent(new Event('online')));
       await expectCurrentSlide(deckPage, 0);
 
       await controlPage.locator('button[data-action="fullscreen"]').click();
@@ -1120,12 +1121,23 @@ vars:
       const controller = await browser.newPage();
       presenter.setDefaultTimeout(7000);
       controller.setDefaultTimeout(7000);
-      await presenter.clock.install({ time: 0 });
-      await presenter.clock.pauseAt(1000);
-      await presenter.goto(`${devServer.origin}/presenter`);
       await controller.goto(`${devServer.origin}/control`);
       await expectCurrentSlide(controller, 0);
       await expectText(controller, '[data-sync-status]', 'Synced');
+      const initialAdvance = controller.waitForResponse(
+        (response) => response.url().endsWith('/state') && response.request().method() === 'POST'
+      );
+      await controller.keyboard.press('ArrowRight');
+      await initialAdvance;
+      await expectServerState(devServer.origin, 1);
+
+      await presenter.clock.install({ time: 0 });
+      await presenter.clock.pauseAt(1000);
+      await presenter.goto(`${devServer.origin}/presenter`);
+      await expectSlideNavigation(presenter, 1, 'start');
+      await controller.keyboard.press('Home');
+      await expectSlideNavigation(presenter, 0, 'jump');
+
       const start = presenter.getByRole('button', { name: 'Start timing' });
       expect(await start.evaluate((button) => button.getBoundingClientRect().bottom <= window.innerHeight)).toBe(true);
       await start.click();
