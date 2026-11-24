@@ -802,6 +802,12 @@ Slides after the last marker use its finish time. With no markers, the deck
 has no timing targets. Rendered slides with a target carry
 `data-target-source="authored"` or `data-target-source="interpolated"`.
 
+You can update these markers from a saved rehearsal in the localhost presenter.
+If you leave slide A at 5:00 and stop on B at 25:00, the measured targets are
+`time: "5:00"` on A and `time: "25:00"` on B. Fitting the run to 20 minutes
+suggests `time: "4:00"` and `time: "20:00"`. Review the proposed targets and
+select the markers you want to apply.
+
 ## Deck Config
 
 Deck-level configuration lives in `presso.config.ts`:
