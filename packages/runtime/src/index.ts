@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Deck, NotesPublicPolicy, Slide, SlideBackground, SlideBackgroundOverlay } from '@ajfisher/presso-core';
+import { splitRelativeCssUrls, type CssUrlPart } from './css-urls.js';
 export { renderTranscriptMarkdown, resolveTranscriptProfile, TRANSCRIPT_PROFILES, type TranscriptMarkdownOptions, type TranscriptProfile } from './transcript.js';
 
 export type RenderMode =
@@ -293,8 +294,6 @@ function renderSlide(slide: Slide, context: RenderContext): string {
   const classNames = ['presso-slide', ...slide.class].join(' ');
   const target = slide.targetTimeSeconds === undefined ? '' : secondsToClock(slide.targetTimeSeconds);
   const background = renderBackground(slide.background);
-  const vars = Object.entries(slide.vars ?? {}).map(([name, value]) => `${name}: ${value};`);
-  const style = [background.style, ...vars].filter(Boolean).join(' ');
   return renderTemplate('slide', {
     backgroundKind: escapeAttr(background.kind),
     bodyHtml: rewriteRelativeHtml(slide.bodyHtml, context.assetPrefix),
@@ -304,10 +303,24 @@ function renderSlide(slide: Slide, context: RenderContext): string {
     layout: escapeAttr(slide.layout),
     notesHtml: context.includeNotes ? rewriteRelativeHtml(slide.notesHtml, context.assetPrefix) : '',
     slideId: escapeAttr(slide.id),
-    styleAttr: style ? ` style="${escapeAttr(style)}"` : '',
+    styleAttr: renderSlideStyleAttributes(background.style, slide.vars),
     targetTime: escapeAttr(target),
     title: escapeAttr(slide.title)
   });
+}
+
+function renderSlideStyleAttributes(backgroundStyle: string, vars: Slide['vars']): string {
+  const declarations = backgroundStyle ? [backgroundStyle] : [];
+  const assetVars: Array<[string, CssUrlPart[]]> = [];
+  for (const [name, value] of Object.entries(vars ?? {})) {
+    const parts = splitRelativeCssUrls(value);
+    if (parts) assetVars.push([name, parts]);
+    else declarations.push(`${name}: ${value};`);
+  }
+  const style = declarations.length ? ` style="${escapeAttr(declarations.join(' '))}"` : '';
+  // The browser knows the deployed deck URL. Delay these declarations until their URLs can be absolute.
+  const assets = assetVars.length ? ` data-presso-asset-vars="${escapeAttr(JSON.stringify(assetVars))}"` : '';
+  return style + assets;
 }
 
 function renderBackground(background: SlideBackground | undefined): { kind: string; style: string } {

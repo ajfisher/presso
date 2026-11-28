@@ -225,6 +225,55 @@ browserDescribe('browser smoke', () => {
     }
   }, 60000);
 
+  it('resolves slide variable URLs for every CSS consumer on nested routes', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-slide-var-urls-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.mkdir(path.join(deck, 'assets'));
+    await fs.writeFile(path.join(deck, 'theme.css'), '.theme-image { background-image: var(--theme-image); }');
+    const image = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
+    for (const asset of ['background.svg', 'theme.svg', 'inline image.svg']) {
+      await fs.writeFile(path.join(deck, 'assets', asset), image);
+    }
+    await fs.writeFile(path.join(deck, 'slides/001-open.md'), '# Opening\n');
+    await fs.writeFile(path.join(deck, 'slides/002-media.md'), `---
+id: media
+vars:
+  presso-bg-image: url(./assets/background.svg)
+  theme-image: url(./assets/theme.svg)
+  inline-image: 'url("./assets/inline image.svg")'
+---
+<div class="theme-image">Theme</div>
+<div class="inline-image" style="background-image:var(--inline-image)">Inline</div>
+`);
+    const site = path.join(deck, 'site');
+    await buildStatic(deck, path.join(site, 'talk'));
+    const server = await serveStatic(site);
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage();
+      const expected = ['background.svg', 'theme.svg', 'inline%20image.svg'].map((file) => `url("${server.origin}/talk/assets/${file}")`);
+      for (const route of ['/talk/#/1', '/talk/embed/#/1', '/talk/print/slides/', '/talk/presenter/']) {
+        await page.goto(`${server.origin}${route}`, { waitUntil: 'domcontentloaded' });
+        const selector = route.endsWith('/presenter/') ? '[data-next-preview] [data-slide-id="media"]' : '[data-slide-id="media"]';
+        const slide = page.locator(selector);
+        await slide.waitFor({ state: 'attached' });
+        const images = await slide.evaluate((slide) => [
+          slide, slide.querySelector('.theme-image')!, slide.querySelector('.inline-image')!
+        ].map((element) => getComputedStyle(element).backgroundImage));
+        expect(images, route).toEqual(expected);
+      }
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await server.close();
+      }
+    }
+  });
+
   it('keeps presenter and control chrome stable under broad deck theme selectors', async () => {
     const dist = await buildHostileThemeDeck();
     const staticServer = await serveStatic(dist);

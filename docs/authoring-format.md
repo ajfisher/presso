@@ -262,6 +262,8 @@ Names start with a letter after the optional `--` and can contain letters,
 digits, underscores, and hyphens. Presso also accepts `--presso-` properties.
 Use valid CSS values. Values containing `;`, `{`, `}`, or `</` produce a
 compile error.
+Relative `url()` paths in `vars` resolve from the deck directory in every
+view. Absolute and fragment URLs keep their original meaning.
 
 Background shorthand treats path-like strings such as `./hero.webp`,
 `assets/hero.webp`, or `hero.webp` as images. Bare CSS identifiers such as

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { splitRelativeCssUrls } from './css-urls.js';
 import type { Deck } from '@ajfisher/presso-core';
 import { readRuntimeAsset, renderPage, renderTranscriptMarkdown, type RenderMode } from './index.js';
 
@@ -144,6 +145,13 @@ describe('runtime renderer', () => {
       }
     }
   );
+
+  it('finds only real relative CSS URL tokens, including escaped and quoted paths', () => {
+    expect(splitRelativeCssUrls(String.raw`image-set(u\72l(./assets/with\ space.svg) 1x, url("./assets/large.svg") 2x)`)).toEqual([
+      'image-set(', { href: './assets/with space.svg' }, ' 1x, ', { href: './assets/large.svg' }, ' 2x)'
+    ]);
+    expect(splitRelativeCssUrls('"url(./caption.svg)" /* url(./example.svg) */ url(https://example.test/asset.svg) url(//example.test/asset.svg) url(/assets/local.svg) url(#marker)')).toBeUndefined();
+  });
 
   it('renders structured background hooks without default overlays', () => {
     const html = renderPage({

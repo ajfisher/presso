@@ -3,6 +3,7 @@
   const config = configEl ? JSON.parse(configEl.textContent || '{}') : {};
   const slides = Array.from(document.querySelectorAll('.presso-slide'));
   const buildItemSelector = ':scope > .presso-slide-body [data-build-item]';
+  applySlideAssetVars();
   const slideMetadata = Array.isArray(config.slides) ? config.slides : [];
   const slideCount = Math.max(slides.length, slideMetadata.length);
   const progress = document.querySelector('.presso-progress > span');
@@ -591,6 +592,26 @@
   function isEditOpen() {
     const overlay = editOverlay();
     return Boolean(overlay && !overlay.hidden);
+  }
+
+  function applySlideAssetVars() {
+    const deckUrl = new URL('../', import.meta.url);
+    const previews = document.querySelectorAll('template[data-slide-preview-template]');
+    const roots = [document, ...Array.from(previews, (preview) => preview.content)];
+    for (const root of roots) {
+      for (const slide of root.querySelectorAll('.presso-slide[data-presso-asset-vars]')) {
+        const declarations = JSON.parse(slide.dataset.pressoAssetVars).map(([name, parts]) => {
+          const value = parts.map((part) => typeof part === 'string'
+            ? part
+            : `url(${JSON.stringify(new URL(part.href, deckUrl).href)})`).join('');
+          return `${name}: ${value};`;
+        });
+        const currentStyle = slide.getAttribute('style');
+        if (currentStyle) declarations.unshift(currentStyle);
+        slide.setAttribute('style', declarations.join(' '));
+        slide.removeAttribute('data-presso-asset-vars');
+      }
+    }
   }
 
   function renderActiveSlide() {
