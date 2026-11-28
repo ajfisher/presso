@@ -173,6 +173,7 @@ ${container === 'column' ? markup : 'Text'}
     expect(renderSlideMarkdown(`<div data-build-item>Missing</div>
 <div data-build-item data-build-step="-2">Negative</div>
 <div data-build-item data-build-step="3.5">Fractional</div>
+<div data-build-item data-build-step="9007199254740992">Unsafe integer</div>
 <div data-build-item data-build-step="four">Text</div>
 <div data-build-item-class data-build-step="14">Unmarked</div>
 <div title='data-build-item data-build-step="15"'>Attribute</div>

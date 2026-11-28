@@ -569,6 +569,9 @@ Use `data-build-item` and `data-build-step="2"` together to reveal an HTML or
 inline SVG element at a particular build step. Hand-written steps and
 `:::fragment` steps share the same numbering on a slide, so an element and a
 fragment on the same step appear together.
+Use positive whole numbers within JavaScript's safe integer range. Elements
+with other step values stay visible from step zero. Only slide body elements
+contribute build steps.
 
 Rules:
 

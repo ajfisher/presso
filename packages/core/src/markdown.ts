@@ -61,7 +61,7 @@ function highestBuildStep(bodyHtml: string): number {
     for (const child of node.childNodes) pending.push(child);
     if (!node.attrs.some(({ name }) => name === 'data-build-item')) continue;
     const step = Number(node.attrs.find(({ name }) => name === 'data-build-step')?.value);
-    if (Number.isInteger(step) && step > highest) highest = step;
+    if (Number.isSafeInteger(step) && step > highest) highest = step;
   }
   return highest;
 }

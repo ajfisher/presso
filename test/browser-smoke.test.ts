@@ -302,6 +302,48 @@ browserDescribe('browser smoke', () => {
     }
   }, 60000);
 
+  it('advances past invalid hand-written build steps in dev', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-hand-written-builds-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'slides/001-first.md'), `<div data-build-item data-build-step="1">One</div>
+<div data-build-item data-build-step="1.5">Fractional</div>
+<div data-build-item data-build-step="9007199254740992">Unsafe integer</div>
+
+:::notes
+<div data-build-item data-build-step="8">Speaker notes</div>
+:::
+`);
+    await fs.writeFile(path.join(deck, 'slides/002-next.md'), '# Next\n');
+    const devServer = await startDevServer(deck);
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage();
+      await page.goto(devServer.origin, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(page, 0);
+      await expectBuildItemVisible(page, 1, false);
+      expect(await page.locator('[data-build-step="1.5"]').getAttribute('data-build-visible')).toBe('true');
+
+      for (const [index, buildStep] of [[0, 1], [1, 0]] as const) {
+        const [response] = await Promise.all([
+          page.waitForResponse((response) => new URL(response.url()).pathname === '/state' && response.request().method() === 'POST', { timeout: 5000 }),
+          page.keyboard.press('ArrowRight')
+        ]);
+        expect(await response.json()).toMatchObject({ index, buildStep });
+        await expectCurrentSlide(page, index);
+        await expectCurrentBuildStep(page, buildStep);
+      }
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await devServer.close();
+      }
+    }
+  });
+
   it('syncs controller state with the deck and presenter over the dev server', async () => {
     const devServer = await startDevServer();
     const playwright = await import('playwright');

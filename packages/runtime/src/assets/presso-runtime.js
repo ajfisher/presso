@@ -2,6 +2,7 @@
   const configEl = document.getElementById('presso-runtime-config');
   const config = configEl ? JSON.parse(configEl.textContent || '{}') : {};
   const slides = Array.from(document.querySelectorAll('.presso-slide'));
+  const buildItemSelector = ':scope > .presso-slide-body [data-build-item]';
   const slideMetadata = Array.isArray(config.slides) ? config.slides : [];
   const slideCount = Math.max(slides.length, slideMetadata.length);
   const progress = document.querySelector('.presso-progress > span');
@@ -603,7 +604,7 @@
 
   function applyBuildStep(slide, step) {
     slide.dataset.buildCurrentStep = String(step);
-    slide.querySelectorAll('[data-build-item]').forEach((item) => {
+    slide.querySelectorAll(buildItemSelector).forEach((item) => {
       const visible = buildItemStep(item) <= step;
       item.dataset.buildVisible = visible ? 'true' : 'false';
       if (visible) item.removeAttribute('aria-hidden');
@@ -613,7 +614,7 @@
 
   function clearBuildStep(slide) {
     delete slide.dataset.buildCurrentStep;
-    slide.querySelectorAll('[data-build-item]').forEach((item) => {
+    slide.querySelectorAll(buildItemSelector).forEach((item) => {
       delete item.dataset.buildVisible;
       item.removeAttribute('aria-hidden');
     });
@@ -1459,16 +1460,16 @@
 
   function slideBuildSteps(slideIndex) {
     const metadataSteps = Number(slideMetadata[slideIndex]?.buildSteps);
-    const slide = slides[slideIndex];
-    const domSteps = slide
-      ? Math.max(0, ...Array.from(slide.querySelectorAll('[data-build-item]')).map(buildItemStep))
-      : 0;
-    return Math.max(Number.isFinite(metadataSteps) ? metadataSteps : 0, domSteps);
+    let highest = Number.isSafeInteger(metadataSteps) && metadataSteps > 0 ? metadataSteps : 0;
+    for (const item of slides[slideIndex]?.querySelectorAll(buildItemSelector) ?? []) {
+      highest = Math.max(highest, buildItemStep(item));
+    }
+    return highest;
   }
 
   function buildItemStep(item) {
     const step = Number(item.dataset.buildStep);
-    return Number.isFinite(step) ? step : 0;
+    return Number.isSafeInteger(step) && step > 0 ? step : 0;
   }
 
   function progressPercent(value) {
