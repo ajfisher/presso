@@ -192,9 +192,11 @@ presso snapshot --steps=all --slides=opening,12-15 --sheet --scale=2
 the pixel density at the configured deck size. Set `--out` to choose a different
 folder. A rerun replaces files with matching names.
 
-Snapshots emulate reduced motion by default. Themes should respect
-`prefers-reduced-motion` for a settled capture. With `--motion`, Presso waits
-`--settle` milliseconds after reaching each step, with a default of 1500.
+Snapshots emulate reduced motion by default. Use `--motion` to enable normal
+motion preferences. Both modes wait for finite animations and transitions,
+including delayed reveals, up to `--settle` milliseconds per capture. The
+default ceiling is 10000 ms. Use `--settle=0` for immediate capture. Infinite
+animations can continue during capture.
 
 `presso transcript` writes paste-ready Markdown fragments for publishing talk notes. Profiles are:
 

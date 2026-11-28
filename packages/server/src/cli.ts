@@ -228,7 +228,7 @@ function printHelp(): void {
   presso build [deckDir]
   presso stats [deckDir] [--wpm=130] [--min-words=11] [--json]
   presso pdf [deckDir] [--layout=slides|notes|speaker|handout] [--all] [--out=file.pdf]
-  presso snapshot [deckDir] [--steps=all] [--slides=ids-or-ranges] [--scale=2] [--motion] [--settle=1500] [--sheet] [--out=dir]
+  presso snapshot [deckDir] [--steps=all] [--slides=ids-or-ranges] [--scale=2] [--motion] [--settle=10000] [--sheet] [--out=dir]
   presso transcript [deckDir] [--profile=full|notes|notes-visuals] [--fragment] [--out=file.md]
   presso publish s3 <bucket-name> [directory] [--exclude-file=file]
   presso deploy [deckDir] [--yes]

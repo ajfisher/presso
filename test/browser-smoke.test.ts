@@ -681,7 +681,15 @@ vars:
   size: { width: 320, height: 180 }, notes: { public: 'visible' }
 };`);
     await fs.writeFile(path.join(deck, 'slides/001-title.md'), '# Same slide\n\n:::notes\nNOTES_MUST_STAY_OUT\n:::\n');
-    await fs.writeFile(path.join(deck, 'slides/002-builds.md'), '# Builds\n\n:::fragment\n- First\n- Second\n:::\n');
+    await fs.writeFile(path.join(deck, 'slides/002-builds.md'), `# Builds
+
+:::fragment
+- First
+- Second
+:::
+
+<p data-build-item data-build-step="2.5">Ordinary content</p>
+`);
     await fs.writeFile(path.join(deck, 'slides/003-end.md'), '# Same slide\n');
     await fs.mkdir(path.join(deck, 'snapshots'));
     await fs.writeFile(path.join(deck, 'snapshots/01-builds.png'), 'previous output');
@@ -708,6 +716,39 @@ vars:
     const png = await fs.readFile(scaled[0]!);
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([640, 360]);
   }, 60000);
+
+  it('settles delayed snapshot transitions in both motion modes and skips infinite animations', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-snapshot-settling-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'presso.config.mjs'), 'export default { size: { width: 320, height: 180 } };');
+    await fs.writeFile(path.join(deck, 'theme.css'), `
+[data-slide-id="animated"] [data-build-item] { transition: opacity .4s; }
+[data-slide-id="animated"] .delayed { opacity: 1; transition: opacity .4s 1s; }
+[data-slide-id="animated"] [data-build-visible="false"] .delayed { opacity: 0; }
+.loop { position: absolute; width: 0; height: 0; }
+[data-slide-id="animated"] .loop { animation: move .1s infinite; }
+@keyframes move { to { transform: translateX(1px); } }
+`);
+    const content = `# Same slide
+
+:::fragment
+- First item <span class="delayed">and delayed text</span>
+:::
+
+<span class="loop" aria-hidden="true"></span>
+`;
+    await fs.writeFile(path.join(deck, 'slides/001-plain.md'), content);
+    await fs.writeFile(path.join(deck, 'slides/002-animated.md'), content);
+
+    for (const motion of [false, true]) {
+      const start = performance.now();
+      const outputs = await exportSnapshots(deck, { steps: 'all', motion, outDir: motion ? 'normal' : 'reduced' });
+      expect(performance.now() - start).toBeLessThan(10_000);
+      const [plain, animated] = await Promise.all([fs.readFile(outputs[1]!), fs.readFile(outputs[3]!)]);
+      expect(animated.equals(plain)).toBe(true);
+    }
+  }, 30000);
 });
 
 async function buildExampleDeck(): Promise<string> {

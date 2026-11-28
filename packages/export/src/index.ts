@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { compileDeck, copyDir, pathExists, type Deck, type NotesPublicPolicy, type Slide, type SlideBackground } from '@ajfisher/presso-core';
 import { readRuntimeAsset, renderPage, renderSnapshotSheet, renderTranscriptMarkdown, runtimeAssetNames, type RenderMode, type TranscriptProfile } from '@ajfisher/presso-runtime';
-import type { Browser } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { forEachSlideStep, selectSnapshotSlides, type SlideStepOptions } from './slide-steps.js';
 
 export { forEachSlideStep, selectSnapshotSlides, type SlideStepOptions } from './slide-steps.js';
@@ -212,7 +212,7 @@ async function exportPdfJobs(cwd: string, jobs: PdfJob[]): Promise<string[]> {
 }
 
 export async function exportSnapshots(cwd = process.cwd(), options: SnapshotOptions = {}): Promise<string[]> {
-  const { outDir = 'snapshots', steps = 'last', scale = 1, settleMs = 1500, motion = false, sheet = false } = options;
+  const { outDir = 'snapshots', steps = 'last', scale = 1, settleMs = 10_000, motion = false, sheet = false } = options;
   if (steps !== 'all' && steps !== 'last') throw new Error('--steps must be all or last.');
   if (!outDir.trim()) throw new Error('--out requires a directory.');
   if (!Number.isFinite(scale) || scale <= 0) throw new Error('--scale must be a positive number.');
@@ -246,6 +246,7 @@ export async function exportSnapshots(cwd = process.cwd(), options: SnapshotOpti
         }, { once: true });
       }, selected.map((slide) => slide.index));
       await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
+      await page.addStyleTag({ content: 'body > [data-presso-chrome], body > .presso-progress { display: none !important; }' });
       try {
         await page.waitForLoadState('networkidle', { timeout: 5000 });
       } catch (error) {
@@ -258,11 +259,8 @@ export async function exportSnapshots(cwd = process.cwd(), options: SnapshotOpti
         const id = encodeURIComponent(slide.id.toWellFormed());
         const fileName = `${index}-${id}${steps === 'all' ? `-${step}` : ''}.png`;
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
-        if (motion && settleMs > 0) await page.waitForTimeout(settleMs);
-        await page.screenshot({
-          path: path.join(output, fileName),
-          style: 'body > [data-presso-chrome], body > .presso-progress { display: none !important; }'
-        });
+        if (settleMs > 0) await waitForSnapshotAnimations(page, settleMs);
+        await page.screenshot({ path: path.join(output, fileName) });
         images.push({ fileName, index: slide.index, slideId: slide.id, step });
       }, { slides: selected, steps });
 
@@ -277,6 +275,25 @@ export async function exportSnapshots(cwd = process.cwd(), options: SnapshotOpti
       await page.close();
     }
   });
+}
+
+async function waitForSnapshotAnimations(page: Page, ceiling: number): Promise<void> {
+  await page.evaluate(async (ceilingMs) => {
+    let timer: number | undefined;
+    const limit = new Promise<void>((resolve) => { timer = window.setTimeout(resolve, ceilingMs); });
+    try {
+      // Let style changes start transitions before reading the animation list.
+      const ready = new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await Promise.race([limit, ready.then(async () => {
+        const finite = document.getAnimations().filter(({ effect, playState, playbackRate }) =>
+          playState === 'running' && playbackRate !== 0 && Number.isFinite(effect?.getComputedTiming().endTime)
+        );
+        await Promise.allSettled(finite.map((animation) => animation.finished));
+      })]);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }, ceiling);
 }
 
 async function withStaticBrowser<T>(
