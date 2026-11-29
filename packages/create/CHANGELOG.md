@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-create-v0.9.0...@ajfisher/presso-create-v0.10.0) (2026-11-29)
+
+
+### Miscellaneous Chores
+
+* **@ajfisher/presso-create:** Synchronize Presso packages versions
+
 ## [0.9.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-create-v0.8.1...@ajfisher/presso-create-v0.9.0) (2026-11-27)
 
 

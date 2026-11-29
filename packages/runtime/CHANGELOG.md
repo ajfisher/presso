@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.10.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-runtime-v0.9.0...@ajfisher/presso-runtime-v0.10.0) (2026-11-29)
+
+
+### Features
+
+* **core:** add slide variables in frontmatter ([b859b47](https://github.com/ajfisher/presso/commit/b859b47fd041e1489588a62e5badec5099952699))
+* **core:** weight slide timing targets by speaker notes ([1501fa5](https://github.com/ajfisher/presso/commit/1501fa5547dab88f54767de24468049f86d6c360))
+* **export:** capture slide and build snapshots ([c908bbd](https://github.com/ajfisher/presso/commit/c908bbdf8bfbfe81a4c3a950c108c2b06a851098))
+* **runtime:** expose motion and navigation hooks for themes ([080c8c3](https://github.com/ajfisher/presso/commit/080c8c3bacc3faccf7a70126737400ab788b35bc))
+* **runtime:** expose motion and navigation hooks for themes ([cfa654f](https://github.com/ajfisher/presso/commit/cfa654f151d521521c156f429357bc49f1017d4e))
+
+
+### Bug Fixes
+
+* **runtime:** ignore invalid authored build steps ([cad7e4d](https://github.com/ajfisher/presso/commit/cad7e4d6cf1287525981290931faba9ff6aa6dbe))
+* **runtime:** resolve slide variable URLs from the deck root ([7ff8df4](https://github.com/ajfisher/presso/commit/7ff8df49c08e70d22d34f9c535b86ac14466d134))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @ajfisher/presso-core bumped from ^0.9.0 to ^0.10.0
+
 ## [0.9.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-runtime-v0.8.1...@ajfisher/presso-runtime-v0.9.0) (2026-11-27)
 
 

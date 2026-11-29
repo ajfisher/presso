@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.10.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-export-v0.9.0...@ajfisher/presso-export-v0.10.0) (2026-11-29)
+
+
+### Features
+
+* **export:** capture slide and build snapshots ([c908bbd](https://github.com/ajfisher/presso/commit/c908bbdf8bfbfe81a4c3a950c108c2b06a851098))
+* **runtime:** expose motion and navigation hooks for themes ([080c8c3](https://github.com/ajfisher/presso/commit/080c8c3bacc3faccf7a70126737400ab788b35bc))
+
+
+### Bug Fixes
+
+* **export:** wait for finite slide animations before snapshots ([379af55](https://github.com/ajfisher/presso/commit/379af550b376b52ea06ddb2fa98e17364431a51c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @ajfisher/presso-core bumped from ^0.9.0 to ^0.10.0
+    * @ajfisher/presso-runtime bumped from ^0.9.0 to ^0.10.0
+
 ## [0.9.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-export-v0.8.1...@ajfisher/presso-export-v0.9.0) (2026-11-27)
 
 

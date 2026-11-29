@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/ajfisher/presso/compare/create-presso-v0.9.0...create-presso-v0.10.0) (2026-11-29)
+
+
+### Miscellaneous Chores
+
+* **create-presso:** Synchronize Presso packages versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @ajfisher/presso-create bumped from ^0.9.0 to ^0.10.0
+
 ## [0.9.0](https://github.com/ajfisher/presso/compare/create-presso-v0.8.1...create-presso-v0.9.0) (2026-11-27)
 
 
