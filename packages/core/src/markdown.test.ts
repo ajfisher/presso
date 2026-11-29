@@ -151,6 +151,23 @@ Explanation.
     expect(cool).toContain('#' + ids[1]);
   });
 
+  it('retains referenced SVG definitions without retaining unselected nested artwork', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/nested-resources.svg" show="inner"}', { loadSvg });
+    const id = (name: string) => bodyHtml.match(new RegExp(`id="([^"]+)"[^>]* data-svg-id="${name}"`))?.[1];
+    expect(id('base')).toBeTruthy();
+    expect(id('shade')).toBeTruthy();
+    expect(id('crop')).toBeTruthy();
+    expect(id('unused')).toBeUndefined();
+    expect(bodyHtml).toContain(`href="#${id('base')}"`);
+    expect(bodyHtml).toContain(`#${id('shade')}`);
+    expect(bodyHtml).toContain(`#${id('crop')}`);
+    expect(bodyHtml).toContain('transform="translate(10 0)"');
+    expect(bodyHtml).toContain('data-part="inner"');
+    expect(bodyHtml).not.toContain('data-part="outer"');
+    expect(bodyHtml).not.toContain('unselected-artwork');
+  });
+
   it('reports unknown parts, known names and conflicting declarations with the slide and path', () => {
     const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
     const options = { slideId: 'shared-drawing', loadSvg };

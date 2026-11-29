@@ -8,7 +8,7 @@ interface UrlToken {
   href: string;
 }
 
-function cssUrlTokens(value: string, imports = false): UrlToken[] {
+export function cssUrlTokens(value: string, imports = false): UrlToken[] {
   if (!value.includes('(') && (!imports || !value.includes('@'))) return [];
   const tokens = tokenize({ css: value }).filter((token) => !isTokenWhiteSpaceOrComment(token));
   const urls: UrlToken[] = [];

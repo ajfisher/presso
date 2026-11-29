@@ -711,6 +711,8 @@ A name can appear on several elements. Every matching element follows the
 same selection and keeps its position in the SVG's drawing order. Selecting
 a nested part preserves the parent transforms. Selected parts can reveal
 independently when their parents also have timing.
+Referenced SVG definitions such as gradients and clip paths stay with the
+drawing, including when they sit inside an unselected group.
 
 Add `until="review=3"` to hide Review from step 3 onward. An `until` entry
 on its own includes the part from arrival. It can also accompany `show` or

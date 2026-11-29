@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { defaultTreeAdapter, html, parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
-import { cssKeyframeNames, rewriteCssAnimations, rewriteCssSelectors, rewriteCssUrls } from './css-urls.js';
+import { cssKeyframeNames, cssUrlTokens, rewriteCssAnimations, rewriteCssSelectors, rewriteCssUrls } from './css-urls.js';
 
 export type SvgElement = DefaultTreeAdapterTypes.Element;
 export type LoadSvg = (source: string) => SvgElement;
@@ -107,7 +107,8 @@ function selectParts(svg: SvgElement, attrs: Record<string, string>): number {
 
   const available = new Set<string>();
   const scopes = new Map<SvgElement, PartScope>();
-  projectParts(svg, true, timings, available, scopes, true);
+  const required = referencedDefinitions(svg, timings);
+  projectParts(svg, true, timings, available, scopes, required, true);
   const unknown = [...timings.keys()].filter((name) => !available.has(name));
   if (unknown.length) {
     throw new Error(`Unknown SVG ${unknown.length === 1 ? 'part' : 'parts'} ${unknown.map((name) => JSON.stringify(name)).join(', ')}. Available parts: ${[...available].join(', ') || '(none)'}.`);
@@ -139,12 +140,12 @@ function partSteps(value: string | undefined, attribute: string): Map<string, nu
 
 function projectParts(
   node: SvgElement, inherited: boolean, timings: Map<string, PartTiming>, available: Set<string>,
-  scopes: Map<SvgElement, PartScope>, root = false
+  scopes: Map<SvgElement, PartScope>, required: Set<SvgElement>, root = false
 ): PartScope | undefined {
   const name = root ? undefined : svgAttribute(node, 'data-part')?.trim();
   if (name) available.add(name);
   const timing = name ? timings.get(name) : undefined;
-  const included = name ? timing !== undefined : inherited;
+  const included = required.has(node) || (name ? timing !== undefined : inherited);
   const scope: PartScope = {
     timing,
     earliest: timing?.step ?? Infinity,
@@ -156,7 +157,7 @@ function projectParts(
       if (!included) defaultTreeAdapter.detachNode(child);
       continue;
     }
-    const projected = projectParts(child, included, timings, available, scopes);
+    const projected = projectParts(child, included, timings, available, scopes, required);
     if (!projected) {
       defaultTreeAdapter.detachNode(child);
       continue;
@@ -167,10 +168,60 @@ function projectParts(
   }
   if (!included && !hasChild) return;
   node.attrs = node.attrs.filter(({ name: attribute }) => (
-    !/^data-build-(?:item|step|until|delay|state|visible)$/.test(attribute) && (included || attribute !== 'data-part')
+    !/^data-build-(?:item|step|until|delay|state|visible)$/.test(attribute) && (!name || timing !== undefined || attribute !== 'data-part')
   ));
   scopes.set(node, scope);
   return scope;
+}
+
+const DEFINITION_TAGS = new Set(['defs', 'symbol', 'linearGradient', 'radialGradient', 'pattern', 'clipPath', 'mask', 'filter', 'marker']);
+
+function referencedDefinitions(svg: SvgElement, timings: Map<string, PartTiming>): Set<SvgElement> {
+  const definitions = new Map<string, SvgElement>();
+  function index(node: SvgElement, withinDefinition = false): void {
+    const resource = withinDefinition || (node.namespaceURI === html.NS.SVG && DEFINITION_TAGS.has(node.tagName));
+    const id = svgAttribute(node, 'id');
+    if (resource && id) definitions.set(id, node);
+    for (const child of node.childNodes) {
+      if (defaultTreeAdapter.isElementNode(child)) index(child, resource);
+    }
+  }
+  index(svg);
+  const required = new Set<SvgElement>();
+  if (!definitions.size) return required;
+
+  const pending: SvgElement[] = [];
+  function addReference(url: string): void {
+    if (!url.startsWith('#')) return;
+    const definition = definitions.get(url.slice(1));
+    if (!definition || required.has(definition)) return;
+    required.add(definition);
+    pending.push(definition);
+  }
+
+  function collect(node: SvgElement, inherited: boolean, root = false): boolean {
+    const name = root ? undefined : svgAttribute(node, 'data-part')?.trim();
+    const included = name ? timings.has(name) : inherited;
+    let retained = included;
+    for (const child of node.childNodes) {
+      if (defaultTreeAdapter.isElementNode(child) && collect(child, included)) retained = true;
+    }
+    if (!retained) return false;
+    for (const { name: attr, value } of node.attrs) {
+      if (attr === 'href' || attr === 'src') addReference(value);
+      if (CSS_ATTRIBUTES.has(attr)) for (const { href } of cssUrlTokens(value)) addReference(href);
+    }
+    if (node.tagName === 'style') {
+      for (const child of node.childNodes) {
+        if (defaultTreeAdapter.isTextNode(child)) for (const { href } of cssUrlTokens(child.value)) addReference(href);
+      }
+    }
+    return true;
+  }
+
+  collect(svg, true, true);
+  for (const definition of pending) collect(definition, true, true);
+  return required;
 }
 
 function applyPartTiming(node: SvgElement, scopes: Map<SvgElement, PartScope>, inherited?: PartTiming): void {
