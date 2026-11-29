@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.10.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-server-v0.9.0...@ajfisher/presso-server-v0.10.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** report deck pacing with presso stats ([0d0313c](https://github.com/ajfisher/presso/commit/0d0313ca0293675d71f66fdbc63d7d7714a79bba))
+* **export:** capture slide and build snapshots ([c908bbd](https://github.com/ajfisher/presso/commit/c908bbdf8bfbfe81a4c3a950c108c2b06a851098))
+* **runtime:** expose motion and navigation hooks for themes ([080c8c3](https://github.com/ajfisher/presso/commit/080c8c3bacc3faccf7a70126737400ab788b35bc))
+* **runtime:** expose motion and navigation hooks for themes ([cfa654f](https://github.com/ajfisher/presso/commit/cfa654f151d521521c156f429357bc49f1017d4e))
+
+
+### Bug Fixes
+
+* **core:** count hand-written slide build steps ([7e910f0](https://github.com/ajfisher/presso/commit/7e910f058914cffa417db6434566e4fc941adf69))
+* **export:** wait for finite slide animations before snapshots ([379af55](https://github.com/ajfisher/presso/commit/379af550b376b52ea06ddb2fa98e17364431a51c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @ajfisher/presso-core bumped from ^0.9.0 to ^0.10.0
+    * @ajfisher/presso-create bumped from ^0.9.0 to ^0.10.0
+    * @ajfisher/presso-export bumped from ^0.9.0 to ^0.10.0
+    * @ajfisher/presso-runtime bumped from ^0.9.0 to ^0.10.0
+
 ## [0.9.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-server-v0.8.1...@ajfisher/presso-server-v0.9.0) (2026-11-27)
 
 

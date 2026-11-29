@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.10.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-core-v0.9.0...@ajfisher/presso-core-v0.10.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** report deck pacing with presso stats ([0d0313c](https://github.com/ajfisher/presso/commit/0d0313ca0293675d71f66fdbc63d7d7714a79bba))
+* **core:** add slide variables in frontmatter ([b859b47](https://github.com/ajfisher/presso/commit/b859b47fd041e1489588a62e5badec5099952699))
+* **core:** weight slide timing targets by speaker notes ([1501fa5](https://github.com/ajfisher/presso/commit/1501fa5547dab88f54767de24468049f86d6c360))
+* **runtime:** expose motion and navigation hooks for themes ([080c8c3](https://github.com/ajfisher/presso/commit/080c8c3bacc3faccf7a70126737400ab788b35bc))
+
+
+### Bug Fixes
+
+* **core:** count hand-written slide build steps ([7e910f0](https://github.com/ajfisher/presso/commit/7e910f058914cffa417db6434566e4fc941adf69))
+* **runtime:** ignore invalid authored build steps ([cad7e4d](https://github.com/ajfisher/presso/commit/cad7e4d6cf1287525981290931faba9ff6aa6dbe))
+
 ## [0.9.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-core-v0.8.1...@ajfisher/presso-core-v0.9.0) (2026-11-27)
 
 
