@@ -590,6 +590,11 @@ Delays and stagger never add steps. Going back hides items immediately. In
 the presenter view, print and reduced-motion sessions, the whole step appears
 together.
 
+Presso sets the start delay while the theme controls transition properties,
+duration and easing. Include `visibility 0s` in a custom build transition to
+keep delayed items hidden from interaction and assistive technology until
+they start to appear.
+
 Use `until` to hide a fragment's items from that step onward. Here the status
 appears at step 1 and disappears at step 3.
 

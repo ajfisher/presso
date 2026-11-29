@@ -537,7 +537,12 @@ body:is([data-mode^="print-"], [data-mode="transcript"]) [data-build-until] { vi
     const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-group-reveals-'));
     tmpRoots.push(deck);
     await fs.mkdir(path.join(deck, 'slides'));
-    await fs.writeFile(path.join(deck, 'theme.css'), ':root { --presso-build-stagger: 600ms; }\n');
+    await fs.writeFile(path.join(deck, 'theme.css'), `
+:root { --presso-build-stagger: 600ms; }
+[data-slide-id="overrides"] :is([data-build-item], [data-build-group-child]) {
+  transition: opacity .3s ease, transform .3s ease;
+}
+`);
     await fs.writeFile(path.join(deck, 'slides/001-list.md'), `# Staggered list
 
 <p id="on-arrival" data-build-item data-build-delay="450ms">Slide arrival</p>
@@ -560,6 +565,18 @@ body:is([data-mode^="print-"], [data-mode="transcript"]) [data-build-until] { vi
 First paragraph.
 
 Second paragraph.
+:::
+`);
+    await fs.writeFile(path.join(deck, 'slides/003-overrides.md'), `# Theme transitions
+
+<svg viewBox="0 0 100 60">
+<circle id="early" data-build-item data-build-step="1" data-build-delay="100ms" cx="20" cy="30" r="15"/>
+<circle id="late" data-build-item data-build-step="1" data-build-delay="1.2s" cx="80" cy="30" r="15"/>
+</svg>
+
+:::fragment{as="group" stagger="1.2s"}
+- First
+- Second
 :::
 `);
     const staticServer = await serveStatic(await buildStatic(deck));
@@ -611,11 +628,28 @@ Second paragraph.
       await page.keyboard.press('ArrowRight');
       await expectCurrentBuildStep(page, 1);
       const themed = page.locator('.presso-slide.is-active [data-build-group-child]').nth(1);
-      expect(await themed.evaluate((item) => getComputedStyle(item).transitionDelay)).toBe('0.6s, 0.6s');
+      expect(await themed.evaluate((item) => getComputedStyle(item).transitionDelay)).toBe('0.6s');
       await page.locator('.presso-slide.is-active').evaluate((slide) => {
         (slide as HTMLElement).style.setProperty('--presso-build-stagger', '750ms');
       });
-      expect(await themed.evaluate((item) => getComputedStyle(item).transitionDelay)).toBe('0.75s, 0.75s');
+      expect(await themed.evaluate((item) => getComputedStyle(item).transitionDelay)).toBe('0.75s');
+
+      await page.goto(`${staticServer.origin}/#/2`, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(page, 2);
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      const late = page.locator('#late');
+      expect(await late.evaluate((item) => {
+        const style = getComputedStyle(item);
+        return [style.transitionProperty, style.transitionDuration, style.transitionDelay];
+      })).toEqual(['opacity, transform', '0.3s, 0.3s', '1.2s']);
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#early')!).opacity === '1');
+      expect(await late.evaluate((item) => getComputedStyle(item).opacity)).toBe('0');
+      expect(await group.nth(1).evaluate((item) => getComputedStyle(item).opacity)).toBe('0');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      expect(await late.evaluate((item) => getComputedStyle(item).opacity)).toBe('1');
+      expect(await group.nth(1).evaluate((item) => getComputedStyle(item).opacity)).toBe('1');
 
       await page.goto(`${staticServer.origin}/presenter/`, { waitUntil: 'domcontentloaded' });
       await expectCurrentSlide(page, 0);
