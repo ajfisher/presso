@@ -462,6 +462,26 @@ describe('runtime renderer', () => {
     expect(transcript).not.toContain('\\n');
   });
 
+  it('rebases external SVG resources in portable Markdown transcripts', () => {
+    const drawing = `<svg data-directive="svg" viewBox="0 0 10 10">
+<defs><path id="marker" d="M0 0 H10"></path></defs>
+<image href="assets/diagrams/photo.svg?variant=a#figure"></image>
+<use xlink:href="#marker"></use>
+<rect fill="url(assets/diagrams/palette.svg#ink)"></rect>
+<style>@import "assets/diagrams/style.css"; .line { filter: url(https://cdn.example.test/effects.svg#shade); }</style>
+</svg>`;
+    const source: Deck = { ...deck, slides: [{ ...deck.slides[0]!, inlineSvgTranscripts: [drawing] }] };
+    expect(renderTranscriptMarkdown(source, { profile: 'full' })).toContain(drawing);
+    const portable = renderTranscriptMarkdown({
+      ...source, config: { ...source.config, baseUrl: 'https://talk.example.test/deck/' }
+    }, { profile: 'full' });
+    expect(portable).toContain('href="https://talk.example.test/deck/assets/diagrams/photo.svg?variant=a#figure"');
+    expect(portable).toContain('xlink:href="#marker"');
+    expect(portable).toContain('https://talk.example.test/deck/assets/diagrams/palette.svg#ink');
+    expect(portable).toContain('https://talk.example.test/deck/assets/diagrams/style.css');
+    expect(portable).toContain('https://cdn.example.test/effects.svg#shade');
+  });
+
   it('renders transcript profiles with portable markdown and slide overrides', () => {
     const transcriptDeck: Deck = {
       ...deck,

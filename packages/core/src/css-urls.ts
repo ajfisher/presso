@@ -82,7 +82,7 @@ export function rewriteCssSelectors(value: string, ids: Map<string, string>, roo
       const prelude = tokens.slice(start, index);
       const first = prelude[0];
       const skip = skippedBlocks.at(-1) ||
-        (first?.[0] === TokenType.AtKeyword && /^(?:-\w+-)?keyframes$/i.test(first[4].value)) ||
+        isKeyframes(first) ||
         (first?.[0] === TokenType.Ident && first[4].value.startsWith('--'));
       if (first && first[0] !== TokenType.AtKeyword && !skip) {
         edits.push(...selectorEdits(prelude, ids, root));
@@ -96,6 +96,10 @@ export function rewriteCssSelectors(value: string, ids: Map<string, string>, roo
       start = index + 1;
     }
   }
+  return applyCssEdits(value, edits);
+}
+
+function applyCssEdits(value: string, edits: CssEdit[]): string {
   let output = '';
   let cursor = 0;
   for (const { start, end, text } of edits.sort((a, b) => a.start - b.start)) {
@@ -139,5 +143,86 @@ function selectorEdits(tokens: CSSToken[], ids: Map<string, string>, root?: stri
     depth = groupedDepth(token, depth);
   }
   constrain(tokens.at(-1));
+  return edits;
+}
+
+function isKeyframes(token?: CSSToken): boolean {
+  return token?.[0] === TokenType.AtKeyword && /^(?:-\w+-)?keyframes$/i.test(token[4].value);
+}
+
+export function cssKeyframeNames(value: string): string[] {
+  if (!value.includes('@')) return [];
+  const tokens = tokenize({ css: value }).filter((token) => !isTokenWhiteSpaceOrComment(token));
+  const names: string[] = [];
+  for (const [index, token] of tokens.entries()) {
+    if (!isKeyframes(token)) continue;
+    const name = tokens[index + 1];
+    if (name?.[0] === TokenType.Ident || name?.[0] === TokenType.String) names.push(name[4].value);
+  }
+  return names;
+}
+
+const ANIMATION_COMPONENT = new Map([
+  ['ease', 'easing'], ['ease-in', 'easing'], ['ease-out', 'easing'], ['ease-in-out', 'easing'],
+  ['linear', 'easing'], ['step-start', 'easing'], ['step-end', 'easing'],
+  ['normal', 'direction'], ['reverse', 'direction'], ['alternate', 'direction'], ['alternate-reverse', 'direction'],
+  ['none', 'fill'], ['forwards', 'fill'], ['backwards', 'fill'], ['both', 'fill'],
+  ['running', 'state'], ['paused', 'state'], ['infinite', 'iterations'], ['auto', 'duration']
+]);
+
+export function rewriteCssAnimations(value: string, names: Map<string, string>): string {
+  if (!names.size) return value;
+  const tokens = tokenize({ css: value }).filter((token) => !isTokenWhiteSpaceOrComment(token));
+  const edits: CssEdit[] = [];
+  let start = 0;
+  let depth = 0;
+  for (const [index, token] of tokens.entries()) {
+    depth = groupedDepth(token, depth);
+    if (depth || ![TokenType.OpenCurly, TokenType.CloseCurly, TokenType.Semicolon, TokenType.EOF].includes(token[0])) continue;
+    const first = tokens[start];
+    const second = tokens[start + 1];
+    if (token[0] === TokenType.OpenCurly) {
+      if (isKeyframes(first) && (second?.[0] === TokenType.Ident || second?.[0] === TokenType.String)) {
+        const mapped = names.get(second[4].value);
+        if (mapped) edits.push({ start: second[2], end: second[3] + 1, text: mapped });
+      }
+    } else if (first?.[0] === TokenType.Ident && second?.[0] === TokenType.Colon) {
+      const property = first[4].value.toLowerCase().replace(/^-webkit-/, '');
+      if (property === 'animation' || property === 'animation-name') {
+        edits.push(...animationEdits(tokens.slice(start + 2, index), names, property === 'animation'));
+      }
+    }
+    start = index + 1;
+  }
+  return applyCssEdits(value, edits);
+}
+
+function animationEdits(tokens: CSSToken[], names: Map<string, string>, shorthand: boolean): CssEdit[] {
+  const edits: CssEdit[] = [];
+  const components = new Set<string>();
+  let depth = 0;
+  for (const token of tokens) {
+    if (!depth) {
+      if (token[0] === TokenType.Comma) components.clear();
+      if (shorthand && token[0] === TokenType.Number) components.add('iterations');
+      if (shorthand && token[0] === TokenType.Dimension && /^(?:ms|s)$/i.test(token[4].unit)) components.add('duration');
+      if (shorthand && token[0] === TokenType.Function && ['cubic-bezier', 'linear', 'steps'].includes(token[4].value.toLowerCase())) {
+        components.add('easing');
+      }
+      if (token[0] === TokenType.Ident || token[0] === TokenType.String) {
+        const value = token[4].value;
+        const keyword = token[0] === TokenType.Ident ? value.toLowerCase() : '';
+        const component = shorthand ? ANIMATION_COMPONENT.get(keyword) : undefined;
+        // A keyword is the animation name only after its other shorthand slot has been filled.
+        if (component && !components.has(component)) {
+          components.add(component);
+        } else if (!['none', 'initial', 'inherit', 'unset', 'revert', 'revert-layer'].includes(keyword)) {
+          const mapped = names.get(value);
+          if (mapped) edits.push({ start: token[2], end: token[3] + 1, text: mapped });
+        }
+      }
+    }
+    depth = groupedDepth(token, depth);
+  }
   return edits;
 }

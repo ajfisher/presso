@@ -894,6 +894,13 @@ vars:
         expect(await page.locator('svg .embedded-ink').evaluateAll((shapes) => shapes.map((shape) => getComputedStyle(shape).fill)))
           .toEqual(['rgb(255, 0, 0)', 'rgb(0, 0, 255)']);
         expect(await drawing.evaluate((svg) => getComputedStyle(svg).getPropertyValue('--svg-root-selector').trim())).toBe('red');
+        expect(await drawing.locator('.embedded-ink').evaluate((shape) => {
+          const style = getComputedStyle(shape);
+          return [style.opacity, style.animationTimingFunction];
+        })).toEqual(['0.25', 'linear']);
+        const animationNames = await page.locator('svg .embedded-ink').evaluateAll((shapes) => shapes.map((shape) => getComputedStyle(shape).animationName));
+        expect(new Set(animationNames).size).toBe(2);
+        expect(animationNames.every((name) => name.startsWith('presso-svg-'))).toBe(true);
         const paints = await page.locator('svg [data-svg-id="paint0"]').evaluateAll((gradients) => gradients.map((gradient) => ({
           id: gradient.id,
           color: gradient.querySelector('stop')?.getAttribute('stop-color'),
@@ -915,6 +922,12 @@ vars:
           await expectCurrentSlide(page, index!);
           await expectCurrentBuildStep(page, buildStep!);
           if (index === 0) expect(await visibility()).toEqual(buildStep === 1 ? ['visible', 'hidden'] : ['visible', 'visible']);
+          else {
+            expect(await page.locator('.second-diagram .embedded-ink').evaluate((item) => getComputedStyle(item).opacity)).toBe('0.8');
+            const href = await page.locator('.published-diagram image').getAttribute('href');
+            expect(href).toBe(`${origin === devServer.origin ? '/' : ''}diagrams/swatch.svg?variant=red#ink`);
+            expect((await page.request.get(new URL(href!, page.url()).href)).ok()).toBe(true);
+          }
         }
       }
 
@@ -929,10 +942,11 @@ vars:
         return {
           definitions: document.querySelectorAll('#' + CSS.escape(gradient.id)).length,
           referencesGradient: svg.querySelector('circle')!.getAttribute('fill')!.includes('#' + gradient.id),
-          embedded: getComputedStyle(svg.querySelector('.embedded-ink')!).fill
+          embedded: getComputedStyle(svg.querySelector('.embedded-ink')!).fill,
+          animation: getComputedStyle(svg.querySelector('.embedded-ink')!).animationName
         };
       })).toEqual({
-        definitions: 1, referencesGradient: true, embedded: 'rgb(0, 0, 255)'
+        definitions: 1, referencesGradient: true, embedded: 'rgb(0, 0, 255)', animation: 'presso-svg-1-0-preview-animation-1'
       });
 
       for (const route of ['/print/slides/', '/print/handout/', '/transcript/']) {
@@ -944,6 +958,9 @@ vars:
         const stylesheet = await printed.locator('style').textContent();
         expect(stylesheet).toContain(prefix + 'assets/palette.svg#fx');
         expect(stylesheet).toContain(prefix + 'assets/extra.css');
+        const href = await page.locator('.published-diagram image').getAttribute('href');
+        expect(href).toBe(prefix + 'diagrams/swatch.svg?variant=red#ink');
+        expect((await page.request.get(new URL(href!, page.url()).href)).ok()).toBe(true);
       }
       const transcript = await fs.readFile(path.join(output, 'transcript.md'), 'utf8');
       expect(transcript).toContain('class="authored-diagram diagram"');

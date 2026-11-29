@@ -12,8 +12,13 @@
     .external { filter: url("./palette.svg#fx"); }
     :root { --svg-default: red; }
     svg.authored-diagram { --svg-root-selector: red; }
+    @keyframes pulse { from { opacity: .25 } to { opacity: .4 } }
+    @keyframes linear { from { opacity: .9 } to { opacity: 1 } }
     @media (min-width: 1px) {
-      .embedded-ink[data-probe="a,b"], .unused-ink { fill: var(--svg-default); }
+      .embedded-ink[data-probe="a,b"], .unused-ink {
+        fill: var(--svg-default);
+        animation: 1s linear both paused pulse;
+      }
     }
   </style>
   <title> </title>

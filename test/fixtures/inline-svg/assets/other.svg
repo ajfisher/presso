@@ -1,6 +1,6 @@
 <svg viewBox="0 0 240 120" xmlns="http://www.w3.org/2000/svg">
   <defs><linearGradient id="paint0"><stop stop-color="#b91716"/></linearGradient></defs>
-  <style>.embedded-ink { fill: blue; }</style>
-  <rect class="embedded-ink" x="50" y="10" width="20" height="20"/>
+  <style>@keyframes pulse { from { opacity: .8 } to { opacity: 1 } } .embedded-ink { fill: blue; }</style>
+  <rect class="embedded-ink" x="50" y="10" width="20" height="20" style="animation-name:pulse;animation-duration:1s;animation-fill-mode:both;animation-play-state:paused"/>
   <circle cx="120" cy="60" r="40" fill="url(#paint0)"/>
 </svg>

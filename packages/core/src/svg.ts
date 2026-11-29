@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { defaultTreeAdapter, html, parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
-import { rewriteCssSelectors, rewriteCssUrls } from './css-urls.js';
+import { cssKeyframeNames, rewriteCssAnimations, rewriteCssSelectors, rewriteCssUrls } from './css-urls.js';
 
 export type SvgElement = DefaultTreeAdapterTypes.Element;
 export type LoadSvg = (source: string) => SvgElement;
@@ -90,8 +90,17 @@ function scopeSvgInstance(svg: SvgElement, instance: string, previous?: string):
   setSvgAttribute(svg, SVG_INSTANCE, instance);
   const selector = `[${SVG_INSTANCE}="${instance}"]`;
   const ids = new Map<string, string>();
+  const animations = new Map<string, string>();
   let sequence = 0;
   for (const node of svgElements(svg)) {
+    if (node.tagName === 'style') {
+      for (const child of node.childNodes) {
+        if (!defaultTreeAdapter.isTextNode(child)) continue;
+        for (const name of cssKeyframeNames(child.value)) {
+          if (!animations.has(name)) animations.set(name, instance + '-animation-' + (animations.size + 1));
+        }
+      }
+    }
     const authored = svgAttribute(node, 'id');
     if (!authored) continue;
     const generated = instance + '-' + (++sequence);
@@ -120,15 +129,23 @@ function scopeSvgInstance(svg: SvgElement, instance: string, previous?: string):
       }
     }
   }
-  visitCss(svg, localHref, (css) => previous
-    ? rewriteCssSelectors(css.replaceAll(`[${SVG_INSTANCE}="${previous}"]`, selector), ids)
-    : rewriteCssSelectors(css, ids, selector));
+  visitCss(svg, localHref, (css) => {
+    const renamed = rewriteCssAnimations(css, animations);
+    return previous
+      ? rewriteCssSelectors(renamed.replaceAll(`[${SVG_INSTANCE}="${previous}"]`, selector), ids)
+      : rewriteCssSelectors(renamed, ids, selector);
+  }, (css) => rewriteCssAnimations(css, animations));
 }
 
-function visitCss(svg: SvgElement, rewrite: (url: string) => string, rewriteStylesheet?: (css: string) => string): void {
+function visitCss(
+  svg: SvgElement, rewrite: (url: string) => string, rewriteStylesheet?: (css: string) => string,
+  rewriteDeclarations?: (css: string) => string
+): void {
   for (const element of svgElements(svg)) {
     for (const attr of element.attrs) {
-      if (CSS_ATTRIBUTES.has(attr.name)) attr.value = rewriteCssUrls(attr.value, rewrite);
+      if (!CSS_ATTRIBUTES.has(attr.name)) continue;
+      const value = rewriteCssUrls(attr.value, rewrite);
+      attr.value = attr.name === 'style' && rewriteDeclarations ? rewriteDeclarations(value) : value;
     }
     if (element.tagName !== 'style') continue;
     for (const text of element.childNodes) {
@@ -155,10 +172,14 @@ function isRelativeResource(url: string): boolean {
 function rebaseRelativeUrl(url: string, directory: string): string {
   if (!isRelativeResource(url)) return url;
   const file = url.split(/[?#]/, 1)[0]!;
-  return path.posix.join(directory, file) + url.slice(file.length);
+  const deckPath = path.posix.join(directory, file);
+  const publishedPath = deckPath.startsWith('public/') ? deckPath.slice('public/'.length) : deckPath;
+  return publishedPath + url.slice(file.length);
 }
 
-export function rewriteInlineSvgMarkup(markup: string, resolve: (url: string) => string, preview = false): string {
+export function rewriteInlineSvgMarkup(
+  markup: string, resolve: (url: string) => string, { preview = false, resourceLinks = false } = {}
+): string {
   if (!markup.includes('data-directive="svg"')) return markup;
   const body = parseFragment(markup);
   const rewrite = (url: string) => isRelativeResource(url) ? resolve(url) : url;
@@ -168,7 +189,8 @@ export function rewriteInlineSvgMarkup(markup: string, resolve: (url: string) =>
       if (child.namespaceURI === html.NS.SVG && child.tagName === 'svg' && svgAttribute(child, 'data-directive') === 'svg') {
         const instance = preview ? svgAttribute(child, SVG_INSTANCE) : undefined;
         if (instance) scopeSvgInstance(child, instance + '-preview', instance);
-        visitCss(child, rewrite);
+        if (resourceLinks) rebaseLinks(child, rewrite);
+        else visitCss(child, rewrite);
       } else {
         visit(child);
       }

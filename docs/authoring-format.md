@@ -671,7 +671,8 @@ references and scopes embedded CSS selectors to that drawing. CSS imported
 with `@import` uses the document cascade. Target elements by classes or by
 their original ID in `data-svg-id` when writing a deck theme. For a
 standalone Markdown transcript, give the SVG its own fill and stroke
-defaults and use a Markdown renderer that permits inline SVG.
+defaults and use a Markdown renderer that permits inline SVG. With
+`baseUrl` set, the Markdown transcript uses it for deck-relative SVG resources.
 
 For SVG or chart-heavy slides:
 

@@ -1,4 +1,4 @@
-import { backgroundImage, stripContainerDirectives, type Deck, type Slide } from '@ajfisher/presso-core';
+import { backgroundImage, rewriteInlineSvgMarkup, stripContainerDirectives, type Deck, type Slide } from '@ajfisher/presso-core';
 
 export const TRANSCRIPT_PROFILES = ['full', 'notes', 'notes-visuals'] as const;
 export type TranscriptProfile = typeof TRANSCRIPT_PROFILES[number];
@@ -63,10 +63,14 @@ function renderTranscriptSection(slide: Slide, deck: Deck, profile: TranscriptPr
   const bodyContent = includeBody && (profile === 'full' || !bodyMatchesVisual) ? body : '';
   const includeDiagrams = profile === 'full' || (profile === 'notes-visuals' &&
     (slide.metadata.transcriptVisual === undefined || slide.metadata.transcriptVisual === true));
+  const diagrams = includeDiagrams ? slide.inlineSvgTranscripts ?? [] : [];
+  const portableDiagrams = normalizedBaseUrl(deck)
+    ? diagrams.map((markup) => rewriteInlineSvgMarkup(markup, (url) => normalizeAssetUrl(url, deck), { resourceLinks: true }))
+    : diagrams;
   const content = [
     includeVisual ? visual : '',
     bodyContent,
-    ...(includeDiagrams ? slide.inlineSvgTranscripts ?? [] : []),
+    ...portableDiagrams,
     notes
   ].filter((value) => value.trim());
 

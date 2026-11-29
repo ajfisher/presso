@@ -516,7 +516,7 @@ function normalizeCssAssetHref(value: string): string {
 }
 
 function rewriteRelativeHtml(html: string, prefix: string, preview = false): string {
-  const withSvgUrls = prefix || preview ? rewriteInlineSvgMarkup(html, (url) => normalizeHref(url, prefix), preview) : html;
+  const withSvgUrls = prefix || preview ? rewriteInlineSvgMarkup(html, (url) => normalizeHref(url, prefix), { preview }) : html;
   return rewriteSrcset(withSvgUrls, prefix).replace(/\b(src|href)=(["'])(.*?)\2/gi, (match, attr: string, quote: string, value: string) => {
     if (!value) return match;
     return `${attr}=${quote}${normalizeHref(value, prefix)}${quote}`;
