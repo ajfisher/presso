@@ -133,7 +133,7 @@
       }
       // Keep the actual positions of visible boxes and use native scroll bounds for generated content and margins.
       const overflow = getComputedStyle(body).direction === 'rtl' ? left - bounds.left : bounds.right - right;
-      const withoutExcluded = scrollWithoutExcluded(body, excluded, viewport);
+      const withoutExcluded = scrollWithoutExcluded(body, excluded, viewport, scaleX, scaleY);
       visibleWidth = Math.min(width, Math.max(overflow / scaleX, withoutExcluded.width));
       visibleHeight = Math.min(height, Math.max((bounds.bottom - bottom) / scaleY, withoutExcluded.height));
     }
@@ -145,27 +145,57 @@
     return { width: body.scrollWidth - body.clientWidth, height: body.scrollHeight - body.clientHeight };
   }
 
-  function scrollWithoutExcluded(body, excluded, viewport) {
-    const styles = excluded.filter((element) => element.style).map((element) => {
+  function scrollWithoutExcluded(body, excluded, viewport, scaleX, scaleY) {
+    const hidden = new Set();
+    const placeholders = [];
+    const rtl = getComputedStyle(body).direction === 'rtl';
+    const outOfFlow = (position) => position === 'absolute' || position === 'fixed';
+    let excludedWidth = 0;
+    let excludedHeight = 0;
+    for (const element of excluded) {
+      if (!element.style) continue;
       const style = getComputedStyle(element);
-      const box = element.getBoundingClientRect();
-      // A placeholder that fits the body still positions visible siblings and pseudo-elements.
-      const keepSpace = !['absolute', 'fixed'].includes(style.position) && style.display !== 'contents' &&
-        box.left >= viewport.left && box.right <= viewport.right && box.top >= viewport.top && box.bottom <= viewport.bottom;
-      return { element, style: element.getAttribute('style'), keepSpace };
-    });
-    try {
-      for (const { element, keepSpace } of styles) {
-        if (keepSpace) {
-          element.style.setProperty('overflow', 'clip', 'important');
-          element.style.setProperty('overflow-clip-margin', '0px', 'important');
-        } else {
-          element.style.setProperty('display', 'none', 'important');
-        }
+      if (outOfFlow(style.position) || style.display === 'contents') {
+        hidden.add(element);
+        continue;
       }
-      return scrollOverflow(body);
+      const box = element.getBoundingClientRect();
+      const horizontal = rtl ? viewport.left - box.left : box.right - viewport.right;
+      const margin = Number.parseFloat(rtl ? style.marginLeft : style.marginRight) || 0;
+      const width = Math.max(0, Math.round(horizontal / scaleX + margin));
+      const height = Math.max(0, Math.round((box.bottom - viewport.bottom) / scaleY + (Number.parseFloat(style.marginBottom) || 0)));
+      excludedWidth = Math.max(excludedWidth, width);
+      excludedHeight = Math.max(excludedHeight, height);
+      placeholders.push({ element, width, height });
+      // A positioned descendant can escape clipping when its containing block is outside this subtree.
+      for (const child of element.querySelectorAll('*')) {
+        if (child.style && outOfFlow(getComputedStyle(child).position)) hidden.add(child);
+      }
+    }
+
+    const styles = new Map([...placeholders.map(({ element }) => element), ...hidden]
+      .map((element) => [element, element.getAttribute('style')]));
+    try {
+      for (const { element } of placeholders) {
+        element.style.setProperty('overflow', 'clip', 'important');
+        element.style.setProperty('overflow-clip-margin', '0px', 'important');
+      }
+      for (const element of hidden) element.style.setProperty('display', 'none', 'important');
+      const preserved = scrollOverflow(body);
+
+      // Keep flow space even for oversized placeholders. Count native overflow past their own boxes.
+      const maskedWidth = excludedWidth > 0 && preserved.width <= excludedWidth;
+      const maskedHeight = excludedHeight > 0 && preserved.height <= excludedHeight;
+      if (!maskedWidth && !maskedHeight) return preserved;
+
+      // A smaller independent overflow can be masked by an excluded box reaching farther.
+      for (const { element, width, height } of placeholders) {
+        if ((maskedWidth && width > 0) || (maskedHeight && height > 0)) element.style.setProperty('display', 'none', 'important');
+      }
+      const separate = scrollOverflow(body);
+      return { width: maskedWidth ? separate.width : preserved.width, height: maskedHeight ? separate.height : preserved.height };
     } finally {
-      for (const { element, style } of styles) {
+      for (const [element, style] of styles) {
         if (style === null) element.removeAttribute('style');
         else element.setAttribute('style', style);
       }

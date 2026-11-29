@@ -861,7 +861,8 @@ vars:
       { slideIndex: 1, slideId: 'edge', step: 1, kind: 'outside', element: 'svg g.markers', edge: 'left', pixels: 20 },
       { slideIndex: 2, slideId: 'body', step: 0, kind: 'body-overflow', element: 'slide body', dimension: 'height', pixels: 30 },
       { slideIndex: 3, slideId: 'heading', step: 0, kind: 'heading-overlap', element: 'div.details "Details"', heading: 'h2' },
-      { slideIndex: 5, slideId: 'flow', step: 0, kind: 'body-overflow', element: 'slide body', dimension: 'height', pixels: 20 }
+      { slideIndex: 5, slideId: 'flow', step: 0, kind: 'body-overflow', element: 'slide body', dimension: 'height', pixels: 20 },
+      { slideIndex: 6, slideId: 'oversized-flow', step: 0, kind: 'body-overflow', element: 'slide body', dimension: 'height', pixels: 60 }
     ]);
 
     const tolerant = await run('--json', '--tolerance=1000');
