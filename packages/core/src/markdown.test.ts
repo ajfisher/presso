@@ -171,6 +171,17 @@ Explanation.
     expect(bodyHtml).not.toContain('data-svg-id="source"');
   });
 
+  it('traces inherited paint references on retained SVG resource ancestors', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/inherited-resources.svg" show="panel"}', { loadSvg });
+    const id = (name: string) => bodyHtml.match(new RegExp(`id="([^"]+)"[^>]* data-svg-id="${name}"`))?.[1];
+    expect(id('tile')).toBeTruthy();
+    expect(id('shade')).toBeTruthy();
+    expect(bodyHtml).toContain('#' + id('tile'));
+    expect(bodyHtml).toContain('#' + id('shade'));
+    expect(bodyHtml).not.toContain('data-svg-id="unselected-tile-art"');
+  });
+
   it('keeps an omitted local use target as nonpainting artwork', () => {
     const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
     const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/nested-resources.svg" show="copy"}', { loadSvg });

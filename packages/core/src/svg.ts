@@ -224,14 +224,10 @@ function referencedResources(
     if (!target.definition) hiddenTargets.add(target.node);
   }
 
-  function collect(node: SvgElement, inherited: boolean, root = false, baseline = false): boolean {
-    const included = isSelected(node, inherited, root);
-    let retained = included;
-    for (const child of node.childNodes) {
-      if (defaultTreeAdapter.isElementNode(child) && collect(child, included, false, baseline)) retained = true;
-    }
-    if (!retained) return false;
-    if (baseline) projected.add(node);
+  const scanned = new Set<SvgElement>();
+  function scanReferences(node: SvgElement): void {
+    if (scanned.has(node)) return;
+    scanned.add(node);
     for (const { name: attr, value } of node.attrs) {
       if (attr === 'href' || attr === 'src') addReference(value);
       if (ID_LIST_ATTRIBUTES.has(attr)) {
@@ -249,6 +245,17 @@ function referencedResources(
         for (const { href } of cssUrlTokens(child.value)) addReference(href);
       }
     }
+  }
+
+  function collect(node: SvgElement, inherited: boolean, root = false, baseline = false): boolean {
+    const included = isSelected(node, inherited, root);
+    let retained = included;
+    for (const child of node.childNodes) {
+      if (defaultTreeAdapter.isElementNode(child) && collect(child, included, false, baseline)) retained = true;
+    }
+    if (!retained) return false;
+    if (baseline) projected.add(node);
+    scanReferences(node);
     return true;
   }
 
@@ -257,7 +264,12 @@ function referencedResources(
     if (hiddenTargets.delete(node)) required.delete(node);
   }
   for (const resource of pending) {
-    if (required.has(resource)) collect(resource, true, true);
+    if (!required.has(resource)) continue;
+    collect(resource, true, true);
+    // Retaining a resource also retains its structural ancestors and their inherited attributes.
+    for (let ancestor = resource.parentNode; ancestor && defaultTreeAdapter.isElementNode(ancestor); ancestor = ancestor.parentNode) {
+      scanReferences(ancestor);
+    }
   }
   return { required, hiddenTargets };
 }

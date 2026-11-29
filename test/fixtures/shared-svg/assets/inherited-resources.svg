@@ -1,0 +1,14 @@
+<svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg">
+  <g data-part="tiles" fill="url(#shade)">
+    <defs>
+      <pattern id="tile" width="10" height="10" patternUnits="userSpaceOnUse">
+        <rect width="10" height="10"/>
+      </pattern>
+    </defs>
+    <rect id="unselected-tile-art" width="50" height="25"/>
+  </g>
+  <g data-part="palette">
+    <defs><linearGradient id="shade"><stop stop-color="red"/></linearGradient></defs>
+  </g>
+  <rect data-part="panel" width="80" height="50" fill="url(#tile)"/>
+</svg>
