@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120">
+  <defs>
+    <linearGradient id="shade">
+      <stop data-part="warm" stop-color="#bb2110"/>
+      <stop data-part="cool" stop-color="#125bab"/>
+    </linearGradient>
+  </defs>
+  <rect fill="url(#shade)" width="240" height="120"/>
+</svg>

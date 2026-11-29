@@ -19,6 +19,9 @@ Swipe right to go back.
 - Another swipe advances again.
 :::
 
+::svg{src="./assets/build-diagram.svg" class="build-diagram" title="Review stage" show="review" steps="draft=1" until="link=1"}
+
 :::notes
 Use this slide in a static build on a phone to confirm left and right swipe navigation.
+The shared drawing shows Review on arrival, then brings in Draft and removes the connector.
 :::

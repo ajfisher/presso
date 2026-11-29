@@ -41,6 +41,7 @@ interface RenderContext {
   slideId?: string;
   parser?: Marked;
   svgMarkup?: Map<string, string>;
+  svgBuildSteps?: number;
   insideBuildGroup?: boolean;
 }
 
@@ -70,7 +71,7 @@ export function renderSlideMarkdown(markdown: string, options: RenderSlideMarkdo
     bodyMarkdown: bodyMarkdown.trim(),
     bodyHtml,
     ...(inlineSvgTranscripts.length ? { inlineSvgTranscripts } : {}),
-    buildSteps: Math.max(context.buildSteps, highestBuildStep(bodyHtml, context)),
+    buildSteps: Math.max(context.buildSteps, context.svgBuildSteps ?? 0, highestBuildStep(bodyHtml, context)),
     notesMarkdown: notesMarkdown.trim(),
     notesHtml: renderMarkdown(notesMarkdown, { breaks: false })
   };
@@ -108,10 +109,13 @@ function createSlideParser(context: RenderContext, slideIndex: number, loadSvg?:
       try {
         if (!loadSvg) throw new Error('A deck root is required to read SVG files.');
         const svg = loadSvg(source);
-        configureInlineSvg(svg, attrs, source, 'presso-svg-' + slideIndex + '-' + context.svgMarkup!.size);
+        const instance = `presso-svg-${slideIndex}-${context.svgMarkup!.size}`;
+        const svgBuildSteps = configureInlineSvg(svg, attrs, source, instance);
         if (context.insideBuildGroup) {
           if (svg.attrs.some(({ name }) => name === 'data-build-item')) clearBuildAttributes(svg, context);
           for (const item of collectBuildItems(svg)) clearBuildAttributes(item, context);
+        } else {
+          context.svgBuildSteps = Math.max(context.svgBuildSteps ?? 0, svgBuildSteps);
         }
         const id = `presso-svg-${randomUUID()}`;
         context.svgMarkup!.set(id, serialize(svg));

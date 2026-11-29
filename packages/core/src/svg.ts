@@ -7,8 +7,10 @@ export type SvgElement = DefaultTreeAdapterTypes.Element;
 export type LoadSvg = (source: string) => SvgElement;
 
 export function createSvgLoader(rootDir: string): LoadSvg {
+  let deckRoot: string | undefined;
+  const parsedFiles = new Map<string, SvgElement>();
   return (source) => {
-    const deckRoot = realpathSync(rootDir);
+    deckRoot ??= realpathSync(rootDir);
     const requested = path.resolve(deckRoot, source);
     if (path.isAbsolute(source) || outsideDeck(deckRoot, requested)) {
       throw new Error('Use a file path relative to the deck root.');
@@ -21,24 +23,32 @@ export function createSvgLoader(rootDir: string): LoadSvg {
       throw new Error((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'SVG file not found.' : 'Cannot open SVG file.');
     }
     if (outsideDeck(deckRoot, file)) throw new Error('The SVG file resolves outside the deck root.');
-
-    let sourceMarkup: string;
-    try {
-      if (!statSync(file).isFile()) throw new Error('Expected a regular file.');
-      sourceMarkup = readFileSync(file, 'utf8');
-    } catch {
-      throw new Error('Cannot read SVG file.');
+    let svg = parsedFiles.get(file);
+    if (!svg) {
+      svg = readSvg(file);
+      parsedFiles.set(file, svg);
     }
-    const fragment = parseFragment(sourceMarkup);
-    const svg = fragment.childNodes.find((node): node is SvgElement => (
-      defaultTreeAdapter.isElementNode(node) && node.namespaceURI === html.NS.SVG && node.tagName === 'svg'
-    ));
-    if (!svg) throw new Error('The file has no SVG root element.');
-    defaultTreeAdapter.detachNode(svg);
-    svg.attrs = svg.attrs.filter(({ name }) => name !== 'width' && name !== 'height');
-    cleanScripts(svg);
-    return svg;
+    return structuredClone(svg);
   };
+}
+
+function readSvg(file: string): SvgElement {
+  let sourceMarkup: string;
+  try {
+    if (!statSync(file).isFile()) throw new Error('Expected a regular file.');
+    sourceMarkup = readFileSync(file, 'utf8');
+  } catch {
+    throw new Error('Cannot read SVG file.');
+  }
+  const fragment = parseFragment(sourceMarkup);
+  const svg = fragment.childNodes.find((node): node is SvgElement => (
+    defaultTreeAdapter.isElementNode(node) && node.namespaceURI === html.NS.SVG && node.tagName === 'svg'
+  ));
+  if (!svg) throw new Error('The file has no SVG root element.');
+  defaultTreeAdapter.detachNode(svg);
+  svg.attrs = svg.attrs.filter(({ name }) => name !== 'width' && name !== 'height');
+  cleanScripts(svg);
+  return svg;
 }
 
 function outsideDeck(root: string, file: string): boolean {
@@ -56,19 +66,138 @@ function cleanScripts(element: SvgElement): void {
   }
 }
 
-export function configureInlineSvg(svg: SvgElement, attrs: Record<string, string>, source: string, instance: string): void {
+export function configureInlineSvg(svg: SvgElement, attrs: Record<string, string>, source: string, instance: string): number {
   setSvgAttribute(svg, 'data-directive', 'svg');
   scopeSvgInstance(svg, instance);
+  const partSteps = attrs.show !== undefined || attrs.steps !== undefined || attrs.until !== undefined ? selectParts(svg, attrs) : 0;
   const directory = path.posix.dirname(source.split(path.sep).join('/'));
   rebaseLinks(svg, (href) => rebaseRelativeUrl(href, directory));
   const className = attrs.class?.trim();
   if (className) setSvgAttribute(svg, 'class', [svgAttribute(svg, 'class'), className].filter(Boolean).join(' '));
   const title = attrs.title?.trim();
-  if (!title) return;
+  if (!title) return partSteps;
   if (!svgAttribute(svg, 'role')) setSvgAttribute(svg, 'role', 'img');
   const svgTitle = svg.childNodes.some((child) => defaultTreeAdapter.isElementNode(child) && child.tagName === 'title' &&
     child.childNodes.some((node) => defaultTreeAdapter.isTextNode(node) && node.value.trim()));
   if (!svgTitle && !svgAttribute(svg, 'aria-label') && !svgAttribute(svg, 'aria-labelledby')) setSvgAttribute(svg, 'aria-label', title);
+  return partSteps;
+}
+
+interface PartTiming {
+  step: number;
+  until?: number;
+}
+
+interface PartScope {
+  timing?: PartTiming;
+  earliest: number;
+  latest: number;
+}
+
+function selectParts(svg: SvgElement, attrs: Record<string, string>): number {
+  const timings = new Map<string, PartTiming>();
+  for (const name of partEntries(attrs.show)) timings.set(name, { step: 0 });
+  for (const [name, step] of partSteps(attrs.steps, 'steps')) {
+    if (timings.has(name)) throw new Error(`Part "${name}" appears in both show and steps.`);
+    timings.set(name, { step });
+  }
+  for (const [name, until] of partSteps(attrs.until, 'until')) {
+    timings.set(name, { step: timings.get(name)?.step ?? 0, until });
+  }
+
+  const available = new Set<string>();
+  const scopes = new Map<SvgElement, PartScope>();
+  projectParts(svg, true, timings, available, scopes, true);
+  const unknown = [...timings.keys()].filter((name) => !available.has(name));
+  if (unknown.length) {
+    throw new Error(`Unknown SVG ${unknown.length === 1 ? 'part' : 'parts'} ${unknown.map((name) => JSON.stringify(name)).join(', ')}. Available parts: ${[...available].join(', ') || '(none)'}.`);
+  }
+  applyPartTiming(svg, scopes);
+  let highestStep = 0;
+  for (const { step, until } of timings.values()) highestStep = Math.max(highestStep, step, until ?? 0);
+  return highestStep;
+}
+
+function partEntries(value?: string): string[] {
+  return value?.trim().split(/\s+/).filter(Boolean) ?? [];
+}
+
+function partSteps(value: string | undefined, attribute: string): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const entry of partEntries(value)) {
+    const match = /^([^=]+)=(\d+)$/.exec(entry);
+    const step = Number(match?.[2]);
+    if (!match || !Number.isSafeInteger(step) || step < 1) {
+      throw new Error(`Invalid ${attribute} entry "${entry}". Use a part name and a positive whole step, such as review=2.`);
+    }
+    const name = match[1]!;
+    if (result.has(name) && result.get(name) !== step) throw new Error(`Conflicting ${attribute} entries for "${name}".`);
+    result.set(name, step);
+  }
+  return result;
+}
+
+function projectParts(
+  node: SvgElement, inherited: boolean, timings: Map<string, PartTiming>, available: Set<string>,
+  scopes: Map<SvgElement, PartScope>, root = false
+): PartScope | undefined {
+  const name = root ? undefined : svgAttribute(node, 'data-part')?.trim();
+  if (name) available.add(name);
+  const timing = name ? timings.get(name) : undefined;
+  const included = name ? timing !== undefined : inherited;
+  const scope: PartScope = {
+    timing,
+    earliest: timing?.step ?? Infinity,
+    latest: timing ? timing.until ?? Infinity : -Infinity
+  };
+  let hasChild = false;
+  for (const child of [...node.childNodes]) {
+    if (!defaultTreeAdapter.isElementNode(child)) {
+      if (!included) defaultTreeAdapter.detachNode(child);
+      continue;
+    }
+    const projected = projectParts(child, included, timings, available, scopes);
+    if (!projected) {
+      defaultTreeAdapter.detachNode(child);
+      continue;
+    }
+    hasChild = true;
+    scope.earliest = Math.min(scope.earliest, projected.earliest);
+    scope.latest = Math.max(scope.latest, projected.latest);
+  }
+  if (!included && !hasChild) return;
+  node.attrs = node.attrs.filter(({ name: attribute }) => (
+    !/^data-build-(?:item|step|until|delay|state|visible)$/.test(attribute) && (included || attribute !== 'data-part')
+  ));
+  scopes.set(node, scope);
+  return scope;
+}
+
+function applyPartTiming(node: SvgElement, scopes: Map<SvgElement, PartScope>, inherited?: PartTiming): void {
+  const scope = scopes.get(node)!;
+  const timing = scope.timing ?? inherited;
+  const split = timing && (scope.earliest < timing.step || scope.latest > (timing.until ?? Infinity));
+  if (timing && !split) setPartBuild(node, timing);
+  for (const child of [...node.childNodes]) {
+    if (defaultTreeAdapter.isElementNode(child)) {
+      applyPartTiming(child, scopes, split ? timing : undefined);
+    } else if (split && defaultTreeAdapter.isTextNode(child) && child.value.trim() &&
+      node.namespaceURI === html.NS.SVG && ['text', 'tspan', 'textPath'].includes(node.tagName)) {
+      // A nested part can keep its own timing while the text around it follows the enclosing part.
+      const span = defaultTreeAdapter.createElement('tspan', html.NS.SVG, []);
+      setPartBuild(span, timing);
+      defaultTreeAdapter.insertBefore(node, span, child);
+      defaultTreeAdapter.detachNode(child);
+      defaultTreeAdapter.appendChild(span, child);
+    }
+  }
+}
+
+function setPartBuild(node: SvgElement, timing: PartTiming): void {
+  if (timing.step === 0 && timing.until === undefined) return;
+  setSvgAttribute(node, 'data-build-item', '');
+  if (timing.step) setSvgAttribute(node, 'data-build-step', String(timing.step));
+  if (timing.until !== undefined) setSvgAttribute(node, 'data-build-until', String(timing.until));
 }
 
 const CSS_ATTRIBUTES = new Set([

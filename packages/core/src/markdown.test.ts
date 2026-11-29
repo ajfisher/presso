@@ -1,11 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultTreeAdapter, parseFragment, serializeOuter } from 'parse5';
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown, renderSlideMarkdown, stripContainerDirectives } from './index.js';
+import { compileDeck, renderMarkdown, renderSlideMarkdown, stripContainerDirectives } from './index.js';
 import { createSvgLoader } from './svg.js';
 
 const svgFixture = new URL('../../../test/fixtures/inline-svg/', import.meta.url);
+const sharedSvgFixture = new URL('../../../test/fixtures/shared-svg/', import.meta.url);
 
 describe('markdown rendering', () => {
   it('round-trips an inline SVG fixture through parse5 with SVG names and element order', () => {
@@ -89,6 +92,97 @@ Explanation.
       .toThrow(/on slide "outside"\. Use a file path relative to the deck root/);
     expect(renderSlideMarkdown(`\`\`\`markdown\n${directive}\n\`\`\``, { slideId: 'example', loadSvg }).bodyHtml)
       .toContain('::svg{src=&quot;./assets/missing.svg&quot;}');
+  });
+
+  it('projects the three shared-drawing states from one SVG in document order', async () => {
+    const deck = await compileDeck(fileURLToPath(sharedSvgFixture));
+    const [base, review, gate] = deck.slides;
+    expect(deck.slides.map(({ buildSteps }) => buildSteps)).toEqual([0, 1, 1]);
+    expect(base!.bodyHtml).toContain('>Build</text>');
+    expect(base!.bodyHtml).toContain('>Tests</text>');
+    expect(base!.bodyHtml).not.toContain('data-part=');
+    expect(base!.bodyHtml).not.toContain('data-build-step=');
+    expect(review!.bodyHtml).toContain('class="cluster" transform="translate(12 6)"');
+    expect(review!.bodyHtml).not.toContain('data-part="cluster"');
+    expect(review!.bodyHtml).not.toContain('class="cluster-border"');
+    expect(review!.bodyHtml.match(/data-part="review"/g)).toHaveLength(2);
+    expect(review!.bodyHtml.match(/data-build-step="1"/g)).toHaveLength(2);
+    expect(review!.bodyHtml).not.toContain('data-part="gate"');
+    expect(gate!.bodyHtml).toContain('data-part="gate" class="gate-node" data-build-item="" data-build-step="1"');
+    expect(gate!.bodyHtml.match(/data-build-step=/g)).toHaveLength(1);
+    expect(gate!.bodyHtml.indexOf('class="review-node"')).toBeLessThan(gate!.bodyHtml.indexOf('class="gate-node"'));
+    expect(gate!.bodyHtml.indexOf('class="gate-node"')).toBeLessThan(gate!.bodyHtml.indexOf('class="review-label"'));
+  });
+
+  it('applies ranges and independent timing to nested SVG parts', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const slide = renderSlideMarkdown('::svg{src="./assets/loop.svg" show="review" steps="cluster=2" until="gate=3"}', { loadSvg });
+    expect(slide.buildSteps).toBe(3);
+    expect(slide.bodyHtml).toContain('data-part="cluster" class="cluster" transform="translate(12 6)">');
+    expect(slide.bodyHtml).toMatch(/<rect class="cluster-border"[^>]* data-build-step="2">/);
+    expect(slide.bodyHtml).toContain('data-part="review" class="review-node">');
+    expect(slide.bodyHtml).toContain('data-part="gate" class="gate-node" data-build-item="" data-build-until="3">');
+    expect(slide.inlineSvgTranscripts?.[0]).not.toContain('class="gate-node"');
+  });
+
+  it('counts the timing of a selected structural part with no independently painted content', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const slide = renderSlideMarkdown('::svg{src="./assets/loop.svg" show="child" steps="wrapper=5"}', { loadSvg });
+    expect(slide.buildSteps).toBe(5);
+    expect(slide.bodyHtml).toContain('<g data-part="wrapper"><rect data-part="child"');
+    expect(slide.bodyHtml).not.toContain('data-build-item');
+  });
+
+  it('keeps internal references local to each selected copy of a shared drawing', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const render = (part: string, slideIndex: number) => renderSlideMarkdown(
+      `::svg{src="./assets/palette.svg" show="${part}"}`, { slideIndex, loadSvg }
+    ).bodyHtml;
+    const warm = render('warm', 0);
+    const cool = render('cool', 1);
+    expect(warm).toContain('stop-color="#bb2110"');
+    expect(warm).not.toContain('stop-color="#125bab"');
+    expect(cool).toContain('stop-color="#125bab"');
+    expect(cool).not.toContain('stop-color="#bb2110"');
+    const ids = [warm, cool].map((markup) => markup.match(/id="([^\"]+)" data-svg-id="shade"/)?.[1]);
+    expect(ids.every(Boolean)).toBe(true);
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(warm).toContain('#' + ids[0]);
+    expect(cool).toContain('#' + ids[1]);
+  });
+
+  it('reports unknown parts, known names and conflicting declarations with the slide and path', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const options = { slideId: 'shared-drawing', loadSvg };
+    expect(() => renderSlideMarkdown('::svg{src="./assets/loop.svg" steps="missing=1"}', options)).toThrow(
+      /\.\/assets\/loop\.svg" on slide "shared-drawing"\. Unknown SVG part "missing"\. Available parts: cluster, review, gate, wrapper, child/
+    );
+    expect(() => renderSlideMarkdown('::svg{src="./assets/loop.svg" show="gate" steps="gate=2"}', options))
+      .toThrow(/Part "gate" appears in both show and steps/);
+    expect(() => renderSlideMarkdown('::svg{src="./assets/loop.svg" until="gate=1.5"}', options))
+      .toThrow(/Invalid until entry "gate=1.5"/);
+    const whole = renderSlideMarkdown('::svg{src="./assets/loop.svg"}', options);
+    expect(whole.buildSteps).toBe(4);
+    expect(whole.bodyHtml).toContain('class="cluster-border"');
+  });
+
+  it('reads the canonical SVG only once per loader and gives each use an independent tree', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'presso-shared-svg-'));
+    const source = path.join(root, 'loop.svg');
+    try {
+      writeFileSync(source, '<svg viewBox="0 0 90 40"><rect data-part="draft" width="30" height="20"/><text data-part="review">Original</text></svg>');
+      const loadSvg = createSvgLoader(root);
+      const draft = renderSlideMarkdown('::svg{src="./loop.svg" show="draft"}', { loadSvg });
+      expect(draft.bodyHtml).not.toContain('data-part="review"');
+      writeFileSync(source, '<svg viewBox="0 0 90 40"><text data-part="review">Updated</text></svg>');
+      const review = renderSlideMarkdown('::svg{src="loop.svg" steps="review=1"}', { loadSvg });
+      expect(review.bodyHtml).toContain('>Original</text>');
+      expect(review.buildSteps).toBe(1);
+      const fresh = renderSlideMarkdown('::svg{src="loop.svg" show="review"}', { loadSvg: createSvgLoader(root) });
+      expect(fresh.bodyHtml).toContain('>Updated</text>');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('extracts notes from slide body', () => {

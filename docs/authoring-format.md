@@ -674,6 +674,50 @@ standalone Markdown transcript, give the SVG its own fill and stroke
 defaults and use a Markdown renderer that permits inline SVG. With
 `baseUrl` set, the Markdown transcript uses it for deck-relative SVG resources.
 
+#### Share One Drawing Across Slides
+
+Mark optional elements or groups with `data-part` in the SVG file.
+
+```xml
+<svg viewBox="0 0 900 400" xmlns="http://www.w3.org/2000/svg">
+  <g><rect x="40" y="60" width="160" height="80" fill="#e5e2ff"/><text x="60" y="108">Build</text></g>
+  <g><rect x="300" y="60" width="160" height="80" fill="#e5e2ff"/><text x="320" y="108">Tests</text></g>
+  <g data-part="review"><rect x="300" y="220" width="160" height="80" fill="#e5e2ff"/><text x="320" y="268">Review</text></g>
+  <g data-part="gate"><rect x="560" y="60" width="160" height="80" fill="#e5e2ff"/><text x="580" y="108">Gate</text></g>
+</svg>
+```
+
+Use the file with a different selection on each slide.
+
+```markdown
+::svg{src="./assets/loop.svg" class="diagram" show=""}
+```
+
+```markdown
+::svg{src="./assets/loop.svg" class="diagram" steps="review=1"}
+```
+
+```markdown
+::svg{src="./assets/loop.svg" class="diagram" show="review" steps="gate=1"}
+```
+
+The first slide starts with Build and Tests. The second adds Review on the
+first click. The third starts with Review and adds Gate on the first click.
+Unlabelled artwork outside named parts appears on arrival. Artwork inside a
+named part follows that part's timing. Leave the selection attributes out to
+use the entire file with its authored builds.
+
+A name can appear on several elements. Every matching element follows the
+same selection and keeps its position in the SVG's drawing order. Selecting
+a nested part preserves the parent transforms. Selected parts can reveal
+independently when their parents also have timing.
+
+Add `until="review=3"` to hide Review from step 3 onward. An `until` entry
+on its own includes the part from arrival. It can also accompany `show` or
+`steps`. Use `show` or `steps` for a given name in one directive. `steps`
+and `until` use positive whole step numbers and count toward the slide's
+builds. Unknown names stop the build and list the available parts.
+
 For SVG or chart-heavy slides:
 
 ```markdown
