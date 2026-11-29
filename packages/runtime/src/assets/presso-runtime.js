@@ -705,27 +705,33 @@
       if (!name || names.has(name)) continue;
       names.add(name);
       if (element.closest('[data-build-visible="false"]') || getComputedStyle(element).visibility !== 'visible') continue;
-      const rect = isSvgMorphGroup(element) && element.querySelector('[data-build-item]')
-        ? visibleSvgGroupBounds(element)
+      const rect = isSvgMorphContainer(element) && element.querySelector('[data-build-item]')
+        ? visibleSvgBounds(element, document.createRange())
         : element.getBoundingClientRect();
       if (rect && (rect.width > 0 || rect.height > 0)) yield { element, name, rect };
     }
   }
 
-  function isSvgMorphGroup(element) {
-    return element instanceof SVGGraphicsElement && ['g', 'a', 'switch'].includes(element.localName);
+  function isSvgMorphContainer(element) {
+    return element instanceof SVGTextContentElement ||
+      (element instanceof SVGGraphicsElement && ['g', 'a', 'switch'].includes(element.localName));
   }
 
-  function visibleSvgGroupBounds(group) {
-    // The native group box includes graphics that still reserve space while a build hides them.
+  function visibleSvgBounds(container, range) {
+    // The native box includes shapes and glyphs that still occupy space while a build hides them.
+    const visibleText = container instanceof SVGTextContentElement && getComputedStyle(container).visibility === 'visible';
     let bounds;
-    for (const child of group.children) {
-      if (!(child instanceof SVGGraphicsElement) || child.localName === 'defs' || child.matches('[data-build-visible="false"]')) continue;
-      const style = getComputedStyle(child);
-      if (style.display === 'none' || Number(style.opacity) === 0) continue;
-      const rect = isSvgMorphGroup(child)
-        ? visibleSvgGroupBounds(child)
-        : style.visibility === 'visible' ? child.getBoundingClientRect() : undefined;
+    for (const child of container.childNodes) {
+      let rect;
+      if (child.nodeType === Node.TEXT_NODE && visibleText) {
+        range.selectNodeContents(child);
+        rect = range.getBoundingClientRect();
+      } else if (child instanceof SVGGraphicsElement && child.localName !== 'defs' && !child.matches('[data-build-visible="false"]')) {
+        const style = getComputedStyle(child);
+        if (style.display === 'none' || Number(style.opacity) === 0) continue;
+        if (isSvgMorphContainer(child) && child.querySelector('[data-build-item]')) rect = visibleSvgBounds(child, range);
+        else if (style.visibility === 'visible') rect = child.getBoundingClientRect();
+      }
       if (!rect || (!rect.width && !rect.height)) continue;
       if (!bounds) {
         bounds = rect;

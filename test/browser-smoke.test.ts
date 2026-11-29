@@ -692,6 +692,9 @@ layout: statement
   <g data-morph="build-group">
     <rect class="morph-paint" x="20" y="106" width="40" height="14"/>
   </g>
+  <g data-morph="build-text">
+    <text x="95" y="116"><tspan class="morph-paint">Label</tspan></text>
+  </g>
 </svg>
 
 <div data-morph="html" style="width:140px;height:50px;transform:rotate(10deg);transform-origin:75% 25%">First card</div>
@@ -716,6 +719,9 @@ vars:
       <rect data-build-item data-build-step="1" x="228" y="80" width="25" height="14"/>
     </g>
   </g>
+  <g data-morph="build-text">
+    <text x="144" y="63"><tspan class="morph-paint">Label</tspan><tspan data-build-item data-build-step="1" x="230">Pending</tspan></text>
+  </g>
 </svg>
 
 <div data-morph="html" style="width:220px;height:65px;transform:rotate(-15deg)">Second card</div>
@@ -731,7 +737,7 @@ vars:
       await page.goto(devServer.origin, { waitUntil: 'domcontentloaded' });
       await expectSlideNavigation(page, 0, 'start');
       const active = page.locator('.presso-slide.is-active');
-      const names = ['group', 'shape', 'rule', 'html', 'build-group'];
+      const names = ['group', 'shape', 'rule', 'html', 'build-group', 'build-text'];
       const measure = () => active.evaluate((slide, names) => names.map((name) => {
         const element = slide.querySelector(`[data-morph="${name}"]`)!;
         return (element.querySelector('.morph-paint') ?? element).getBoundingClientRect().toJSON();
@@ -760,9 +766,11 @@ vars:
           ...frame, nearEnd: nearEnds[index], end: targets[index]!.paint.getBoundingClientRect().toJSON()
         }));
       }, names);
-      const expectSameFrame = (actual: DOMRect, expected: DOMRect) => {
+      const expectSameFrame = (name: string, actual: DOMRect, expected: DOMRect) => {
+        // The browser rounds glyph metrics separately at the two SVG viewport scales.
+        const tolerance = name === 'build-text' ? 2 : 1;
         for (const edge of ['left', 'top', 'width', 'height'] as const) {
-          expect(Math.abs(actual[edge] - expected[edge]), edge).toBeLessThan(1);
+          expect(Math.abs(actual[edge] - expected[edge]), `${name} ${edge}`).toBeLessThan(tolerance);
         }
       };
       const first = await measure();
@@ -771,9 +779,9 @@ vars:
       await page.keyboard.press('ArrowRight');
       await expectSlideNavigation(page, 1, 'forward');
       const forward = await readMorph();
-      for (const [index, { start, nearEnd, end, duration, easing }] of forward.entries()) {
-        expectSameFrame(start, first[index]);
-        expectSameFrame(nearEnd, end);
+      for (const [index, { name, start, nearEnd, end, duration, easing }] of forward.entries()) {
+        expectSameFrame(name, start, first[index]);
+        expectSameFrame(name, nearEnd, end);
         expect(Math.abs(start.left - end.left)).toBeGreaterThan(5);
         expect(duration).toBe(2000);
         expect(easing).toBe('linear');
@@ -795,9 +803,9 @@ vars:
       await control.locator('button[data-action="prev"]').click();
       await expectSlideNavigation(page, 0, 'back');
       const back = await readMorph();
-      for (const [index, { start, end, duration }] of back.entries()) {
-        expectSameFrame(start, forward[index]!.end);
-        expectSameFrame(end, first[index]);
+      for (const [index, { name, start, end, duration }] of back.entries()) {
+        expectSameFrame(name, start, forward[index]!.end);
+        expectSameFrame(name, end, first[index]);
         expect(duration).toBe(1400);
       }
 
