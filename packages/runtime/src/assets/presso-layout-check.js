@@ -3,7 +3,8 @@
   const identities = new WeakMap();
   const authoredHidden = new WeakSet();
   let nextIdentity = 0;
-  const omitted = '[data-check="off"], [aria-hidden="true"], [data-build-visible="false"], [hidden], svg :is(defs, clipPath, mask, pattern, marker, symbol, metadata)';
+  const omitted = '[data-check="off"], [aria-hidden="true"], [data-build-visible="false"], [hidden]';
+  const svgResources = 'svg :is(defs, clipPath, mask, pattern, marker, symbol, metadata)';
   const headingSelector = 'h1, h2, h3, h4, h5, h6';
 
   document.addEventListener('readystatechange', () => {
@@ -24,12 +25,12 @@
 
   function collectVisibleElements(root) {
     const entries = [];
-    let excluded = false;
+    const excluded = [];
     function visit(element, clip) {
       const style = getComputedStyle(element);
-      if (style.display === 'none') return;
+      if (style.display === 'none' || element.matches(svgResources)) return;
       if (element.matches(omitted) || authoredHidden.has(element) || style.contentVisibility === 'hidden' || Number(style.opacity) === 0) {
-        excluded = true;
+        excluded.push(element);
         return;
       }
 
@@ -39,7 +40,6 @@
       const hasSize = svgGraphic ? box.width || box.height : box.width && box.height;
       const visible = style.visibility === 'visible';
       const rect = visible && hasSize ? intersect(box, clip) : undefined;
-      if (!visible || (!hasSize && style.display !== 'contents' && !groupsGraphics)) excluded = true;
 
       const clipsChildren = style.display !== 'contents' && (element instanceof HTMLElement || element instanceof SVGSVGElement || element.localName === 'foreignObject');
       const childClip = clipsChildren && (style.overflowX !== 'visible' || style.overflowY !== 'visible') ? {
@@ -53,6 +53,9 @@
       if (rect || visible && groupsGraphics) entries.push(entry);
       let childBounds;
       for (const child of element.children) childBounds = union(childBounds, visit(child, childClip));
+      if (!childBounds && (!visible || (!hasSize && style.display !== 'contents' && !groupsGraphics && !element.textContent.trim()))) {
+        excluded.push(element);
+      }
       // A graphics group's native box includes hidden children, so use eligible painted geometry.
       if (groupsGraphics) entry.rect = childBounds;
       return union(entry.rect, childBounds);
@@ -105,13 +108,12 @@
   }
 
   function bodyOverflow(body, entries, excluded, scaleX, scaleY, tolerance) {
-    const width = body.scrollWidth - body.clientWidth;
-    const height = body.scrollHeight - body.clientHeight;
+    const { width, height } = scrollOverflow(body);
     if (width <= tolerance && height <= tolerance) return;
 
     let visibleWidth = width;
     let visibleHeight = height;
-    if (excluded) {
+    if (excluded.length) {
       const rect = body.getBoundingClientRect();
       const left = rect.left + body.clientLeft * scaleX;
       const right = left + body.clientWidth * scaleX;
@@ -127,13 +129,31 @@
           bounds = union(bounds, intersect(range.getBoundingClientRect(), entry.childClip));
         }
       }
-      // Scroll metrics also count hidden builds and opted-out content. Corroborate those slides with visible bounds.
+      // Keep the actual positions of visible boxes and use native scroll bounds for generated content and margins.
       const overflow = getComputedStyle(body).direction === 'rtl' ? left - bounds.left : bounds.right - right;
-      visibleWidth = Math.min(width, overflow / scaleX);
-      visibleHeight = Math.min(height, (bounds.bottom - bottom) / scaleY);
+      const withoutExcluded = scrollWithoutExcluded(body, excluded);
+      visibleWidth = Math.min(width, Math.max(overflow / scaleX, withoutExcluded.width));
+      visibleHeight = Math.min(height, Math.max((bounds.bottom - bottom) / scaleY, withoutExcluded.height));
     }
     const pixels = Math.max(visibleWidth, visibleHeight);
     if (pixels > tolerance) return { dimension: visibleHeight >= visibleWidth ? 'height' : 'width', pixels };
+  }
+
+  function scrollOverflow(body) {
+    return { width: body.scrollWidth - body.clientWidth, height: body.scrollHeight - body.clientHeight };
+  }
+
+  function scrollWithoutExcluded(body, excluded) {
+    const styles = excluded.filter((element) => element.style).map((element) => [element, element.getAttribute('style')]);
+    try {
+      for (const [element] of styles) element.style.setProperty('display', 'none', 'important');
+      return scrollOverflow(body);
+    } finally {
+      for (const [element, style] of styles) {
+        if (style === null) element.removeAttribute('style');
+        else element.setAttribute('style', style);
+      }
+    }
   }
 
   globalThis.pressoCheckLayout = (tolerance) => {
