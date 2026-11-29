@@ -148,6 +148,8 @@
   function scrollWithoutExcluded(body, excluded, viewport, scaleX, scaleY) {
     const hidden = new Set();
     const placeholders = [];
+    const pseudoAttribute = 'data-presso-check-hide-pseudo';
+    const positionedPseudos = [];
     const rtl = getComputedStyle(body).direction === 'rtl';
     const outOfFlow = (position) => position === 'absolute' || position === 'fixed';
     let excludedWidth = 0;
@@ -167,15 +169,25 @@
       excludedWidth = Math.max(excludedWidth, width);
       excludedHeight = Math.max(excludedHeight, height);
       placeholders.push({ element, width, height });
-      // A positioned descendant can escape clipping when its containing block is outside this subtree.
-      for (const child of element.querySelectorAll('*')) {
-        if (child.style && outOfFlow(getComputedStyle(child).position)) hidden.add(child);
+      // A positioned descendant or pseudo-element can escape clipping when its containing block is outside this subtree.
+      for (const child of [element, ...element.querySelectorAll('*')]) {
+        if (!child.style) continue;
+        if (child !== element && outOfFlow(getComputedStyle(child).position)) {
+          hidden.add(child);
+          continue;
+        }
+        const pseudos = ['before', 'after'].filter((name) => {
+          const pseudo = getComputedStyle(child, '::' + name);
+          return pseudo.content !== 'none' && pseudo.content !== 'normal' && outOfFlow(pseudo.position);
+        });
+        if (pseudos.length) positionedPseudos.push([child, pseudos.join(' '), child.getAttribute(pseudoAttribute)]);
       }
     }
 
     const styles = new Map([...placeholders.map(({ element }) => element), ...hidden]
       .map((element) => [element, element.getAttribute('style')]));
     try {
+      for (const [element, pseudos] of positionedPseudos) element.setAttribute(pseudoAttribute, pseudos);
       for (const { element } of placeholders) {
         element.style.setProperty('overflow', 'clip', 'important');
         element.style.setProperty('overflow-clip-margin', '0px', 'important');
@@ -195,6 +207,10 @@
       const separate = scrollOverflow(body);
       return { width: maskedWidth ? separate.width : preserved.width, height: maskedHeight ? separate.height : preserved.height };
     } finally {
+      for (const [element, , value] of positionedPseudos) {
+        if (value === null) element.removeAttribute(pseudoAttribute);
+        else element.setAttribute(pseudoAttribute, value);
+      }
       for (const [element, style] of styles) {
         if (style === null) element.removeAttribute('style');
         else element.setAttribute('style', style);

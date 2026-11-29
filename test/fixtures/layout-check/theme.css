@@ -35,3 +35,11 @@
 }
 
 [data-slide-id="escaped-bleed"] > .presso-slide-body { position: relative; }
+
+[data-slide-id="escaped-bleed"] .generated-bleed::after {
+  content: "";
+  position: absolute;
+  top: 270px;
+  width: 20px;
+  height: 20px;
+}
