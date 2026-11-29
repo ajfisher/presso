@@ -117,6 +117,9 @@ function selectParts(svg: SvgElement, attrs: Record<string, string>): number {
   if (unknown.length) {
     throw new Error(`Unknown SVG ${unknown.length === 1 ? 'part' : 'parts'} ${unknown.map((name) => JSON.stringify(name)).join(', ')}. Available parts: ${[...available].join(', ') || '(none)'}.`);
   }
+  for (const [node, scope] of scopes) {
+    if (scope.referenceOnly) hiddenTargets.add(node);
+  }
   hideReferenceTargets(hiddenTargets, scopes);
   applyPartTiming(svg, scopes);
   let highestStep = 0;
@@ -142,6 +145,8 @@ function partSteps(value: string | undefined, attribute: string): Map<string, nu
   }
   return result;
 }
+
+const SVG_PAINTED_LEAVES = new Set(['circle', 'ellipse', 'image', 'line', 'path', 'polygon', 'polyline', 'rect', 'use']);
 
 function projectParts(
   node: SvgElement, inherited: boolean, timings: Map<string, PartTiming>, available: Set<string>,
@@ -172,6 +177,8 @@ function projectParts(
     scope.latest = Math.max(scope.latest, projected.latest);
   }
   if (!included && !hasChild) return;
+  // Retaining a shape's label must not restore the unselected shape's own geometry.
+  if (!included && node.namespaceURI === html.NS.SVG && SVG_PAINTED_LEAVES.has(node.tagName)) scope.referenceOnly = true;
   node.attrs = node.attrs.filter(({ name: attribute }) => (
     !/^data-build-(?:item|step|until|delay|state|visible)$/.test(attribute) && (!name || timing !== undefined || attribute !== 'data-part')
   ));

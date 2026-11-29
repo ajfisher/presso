@@ -209,6 +209,16 @@ Explanation.
     expect(bodyHtml).not.toContain('unselected-artwork');
   });
 
+  it('keeps referenced labels on unselected SVG shapes without painting those shapes', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/transcript-resources.svg" show="stable"}', { loadSvg });
+    const title = bodyHtml.match(/<title id="([^"]+)" data-svg-id="standalone-title">Queued build<\/title>/)?.[1];
+    expect(title).toBeTruthy();
+    expect(bodyHtml).toContain(`aria-labelledby="${title}"`);
+    expect(bodyHtml).toMatch(/<defs><rect [^>]*data-svg-id="old-shape"/);
+    expect(bodyHtml).not.toContain('data-svg-id="intro-art"');
+  });
+
   it('keeps SVG references from ended parts in the Markdown transcript', () => {
     const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
     const { bodyHtml, inlineSvgTranscripts } = renderSlideMarkdown(
