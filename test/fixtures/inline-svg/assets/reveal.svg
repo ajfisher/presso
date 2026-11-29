@@ -10,8 +10,14 @@
     @import "./extra.css";
     #end-dot { stroke: rgb(33 44 55); }
     .external { filter: url("./palette.svg#fx"); }
+    :root { --svg-default: red; }
+    svg.authored-diagram { --svg-root-selector: red; }
+    @media (min-width: 1px) {
+      .embedded-ink[data-probe="a,b"], .unused-ink { fill: var(--svg-default); }
+    }
   </style>
   <title> </title>
+  <rect class="embedded-ink" data-probe="a,b" x="50" y="10" width="20" height="20"/>
   <circle class="dot" cx="20" cy="60" r="12"/>
   <image href="./tiny.svg?palette=base#mark" x="100" y="10" width="20" height="20"/>
   <use xlink:href="#svg-test-line" class="line" stroke="currentColor" data-build-item="" data-build-step="1"/>

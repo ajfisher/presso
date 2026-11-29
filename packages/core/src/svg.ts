@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { defaultTreeAdapter, html, parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
-import { rewriteCssIdSelectors, rewriteCssUrls } from './css-urls.js';
+import { rewriteCssSelectors, rewriteCssUrls } from './css-urls.js';
 
 export type SvgElement = DefaultTreeAdapterTypes.Element;
 export type LoadSvg = (source: string) => SvgElement;
@@ -58,7 +58,7 @@ function cleanScripts(element: SvgElement): void {
 
 export function configureInlineSvg(svg: SvgElement, attrs: Record<string, string>, source: string, instance: string): void {
   setSvgAttribute(svg, 'data-directive', 'svg');
-  scopeSvgIds(svg, instance);
+  scopeSvgInstance(svg, instance);
   const directory = path.posix.dirname(source.split(path.sep).join('/'));
   rebaseLinks(svg, (href) => rebaseRelativeUrl(href, directory));
   const className = attrs.class?.trim();
@@ -84,7 +84,11 @@ function* svgElements(root: SvgElement): Generator<SvgElement> {
   }
 }
 
-function scopeSvgIds(svg: SvgElement, instance: string): void {
+const SVG_INSTANCE = 'data-svg-instance';
+
+function scopeSvgInstance(svg: SvgElement, instance: string, previous?: string): void {
+  setSvgAttribute(svg, SVG_INSTANCE, instance);
+  const selector = `[${SVG_INSTANCE}="${instance}"]`;
   const ids = new Map<string, string>();
   let sequence = 0;
   for (const node of svgElements(svg)) {
@@ -93,9 +97,8 @@ function scopeSvgIds(svg: SvgElement, instance: string): void {
     const generated = instance + '-' + (++sequence);
     if (!ids.has(authored)) ids.set(authored, generated);
     setSvgAttribute(node, 'id', generated);
-    setSvgAttribute(node, 'data-svg-id', authored);
+    if (!previous) setSvgAttribute(node, 'data-svg-id', authored);
   }
-  if (!ids.size) return;
 
   const localHref = (url: string) => {
     if (!url.startsWith('#')) return url;
@@ -117,7 +120,9 @@ function scopeSvgIds(svg: SvgElement, instance: string): void {
       }
     }
   }
-  visitCss(svg, localHref, (css) => rewriteCssIdSelectors(css, ids));
+  visitCss(svg, localHref, (css) => previous
+    ? rewriteCssSelectors(css.replaceAll(`[${SVG_INSTANCE}="${previous}"]`, selector), ids)
+    : rewriteCssSelectors(css, ids, selector));
 }
 
 function visitCss(svg: SvgElement, rewrite: (url: string) => string, rewriteStylesheet?: (css: string) => string): void {
@@ -153,7 +158,7 @@ function rebaseRelativeUrl(url: string, directory: string): string {
   return path.posix.join(directory, file) + url.slice(file.length);
 }
 
-export function rewriteInlineSvgCssUrls(markup: string, resolve: (url: string) => string): string {
+export function rewriteInlineSvgMarkup(markup: string, resolve: (url: string) => string, preview = false): string {
   if (!markup.includes('data-directive="svg"')) return markup;
   const body = parseFragment(markup);
   const rewrite = (url: string) => isRelativeResource(url) ? resolve(url) : url;
@@ -161,6 +166,8 @@ export function rewriteInlineSvgCssUrls(markup: string, resolve: (url: string) =
     for (const child of parent.childNodes) {
       if (!defaultTreeAdapter.isElementNode(child)) continue;
       if (child.namespaceURI === html.NS.SVG && child.tagName === 'svg' && svgAttribute(child, 'data-directive') === 'svg') {
+        const instance = preview ? svgAttribute(child, SVG_INSTANCE) : undefined;
+        if (instance) scopeSvgInstance(child, instance + '-preview', instance);
         visitCss(child, rewrite);
       } else {
         visit(child);

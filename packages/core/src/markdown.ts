@@ -76,6 +76,22 @@ export function renderSlideMarkdown(markdown: string, options: RenderSlideMarkdo
   };
 }
 
+class SvgDirectiveError extends Error {
+  constructor(error: Error) {
+    super(error.message, { cause: error });
+  }
+}
+
+function parseMarkdown(markdown: string, breaks: boolean, parser?: Marked): string {
+  try {
+    return (parser ?? marked).parse(markdown, { async: false, gfm: true, breaks }) as string;
+  } catch (error) {
+    // Marked adds a bug-report hint to errors thrown by an extension.
+    if (error instanceof SvgDirectiveError) throw error.cause;
+    throw error;
+  }
+}
+
 function createSlideParser(context: RenderContext, slideIndex: number, loadSvg?: LoadSvg): Marked {
   return new Marked({ gfm: true, extensions: [{
     name: 'pressoSvg',
@@ -88,7 +104,7 @@ function createSlideParser(context: RenderContext, slideIndex: number, loadSvg?:
     renderer(token) {
       const attrs = token.attrs as Record<string, string>;
       const source = attrs.src?.trim();
-      if (!source) throw new Error(`SVG directive${slideLabel(context)} needs a src path.`);
+      if (!source) throw new SvgDirectiveError(new Error(`SVG directive${slideLabel(context)} needs a src path.`));
       try {
         if (!loadSvg) throw new Error('A deck root is required to read SVG files.');
         const svg = loadSvg(source);
@@ -105,7 +121,7 @@ function createSlideParser(context: RenderContext, slideIndex: number, loadSvg?:
         return `${serializeOuter(svg)}\n`;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`Cannot inline SVG "${source}"${slideLabel(context)}. ${message}`);
+        throw new SvgDirectiveError(new Error(`Cannot inline SVG "${source}"${slideLabel(context)}. ${message}`));
       }
     }
   }] });
@@ -188,7 +204,7 @@ function renderMarkdownInternal(
   }
   const renderOptions = { breaks: options.breaks ?? true };
   const prepared = transformDirectives(markdown, renderOptions, context, collectBuilds);
-  return (context?.parser ?? marked).parse(prepared, { async: false, gfm: true, breaks: renderOptions.breaks }) as string;
+  return parseMarkdown(prepared, renderOptions.breaks, context?.parser);
 }
 
 export function extractNotes(markdown: string): { bodyMarkdown: string; notesMarkdown: string } {
@@ -437,7 +453,7 @@ function buildTokens(markdown: string, context: RenderContext): MarkdownToken[] 
 }
 
 function renderBuildToken(token: MarkdownToken, options: Required<RenderMarkdownOptions>, context: RenderContext, itemAttrs: string): string {
-  const html = (context.parser ?? marked).parse(token.raw ?? '', { async: false, gfm: true, breaks: options.breaks }) as string;
+  const html = parseMarkdown(token.raw ?? '', options.breaks, context.parser);
   if (token.type === 'list') {
     return markDirectListItems(html, context, itemAttrs);
   }

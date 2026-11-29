@@ -17,7 +17,7 @@ describe('markdown rendering', () => {
     expect(output).toContain('xlink:href="#svg-test-line"');
     const roundTrip = parseFragment(output).childNodes.find(defaultTreeAdapter.isElementNode)!;
     expect(roundTrip.childNodes.filter(defaultTreeAdapter.isElementNode).map(({ tagName }) => tagName)).toEqual([
-      'defs', 'style', 'title', 'circle', 'image', 'use', 'rect', 'circle', 'script'
+      'defs', 'style', 'title', 'rect', 'circle', 'image', 'use', 'rect', 'circle', 'script'
     ]);
     const shape = roundTrip.childNodes.filter(defaultTreeAdapter.isElementNode)[3];
     expect(shape?.childNodes).toEqual([]);
@@ -80,7 +80,11 @@ Explanation.
     const loadSvg = createSvgLoader(fileURLToPath(svgFixture));
     const directive = '::svg{src="./assets/missing.svg"}';
     expect(() => renderSlideMarkdown(directive, { slideId: 'missing', loadSvg }))
-      .toThrow(/\.\/assets\/missing\.svg" on slide "missing"\. SVG file not found/);
+      .toThrow(/^Cannot inline SVG "\.\/assets\/missing\.svg" on slide "missing"\. SVG file not found\.$/);
+    expect(() => renderSlideMarkdown(`:::fragment\n${directive}\n:::`, { slideId: 'missing', loadSvg }))
+      .toThrow(/^Cannot inline SVG "\.\/assets\/missing\.svg" on slide "missing"\. SVG file not found\.$/);
+    expect(() => renderSlideMarkdown('::svg', { slideId: 'missing', loadSvg }))
+      .toThrow(/^SVG directive on slide "missing" needs a src path\.$/);
     expect(() => renderSlideMarkdown('::svg{src="../layout-check/theme.css"}', { slideId: 'outside', loadSvg }))
       .toThrow(/on slide "outside"\. Use a file path relative to the deck root/);
     expect(renderSlideMarkdown(`\`\`\`markdown\n${directive}\n\`\`\``, { slideId: 'example', loadSvg }).bodyHtml)

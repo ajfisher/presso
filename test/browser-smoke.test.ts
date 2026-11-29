@@ -891,6 +891,9 @@ vars:
         expect(await drawing.locator('.dot').evaluate((item) => getComputedStyle(item).fill)).toBe('rgb(21, 123, 97)');
         expect(await page.evaluate(() => Reflect.has(window, 'svgScriptRan'))).toBe(false);
         expect(await drawing.locator('.end').evaluate((item) => getComputedStyle(item).stroke)).toBe('rgb(33, 44, 55)');
+        expect(await page.locator('svg .embedded-ink').evaluateAll((shapes) => shapes.map((shape) => getComputedStyle(shape).fill)))
+          .toEqual(['rgb(255, 0, 0)', 'rgb(0, 0, 255)']);
+        expect(await drawing.evaluate((svg) => getComputedStyle(svg).getPropertyValue('--svg-root-selector').trim())).toBe('red');
         const paints = await page.locator('svg [data-svg-id="paint0"]').evaluateAll((gradients) => gradients.map((gradient) => ({
           id: gradient.id,
           color: gradient.querySelector('stop')?.getAttribute('stop-color'),
@@ -920,6 +923,18 @@ vars:
         await expectCurrentSlide(page, 0);
         expect(await drawing.count()).toBe(1);
       }
+      const preview = page.locator('[data-next-preview] svg.second-diagram');
+      expect(await preview.evaluate((svg) => {
+        const gradient = svg.querySelector('linearGradient')!;
+        return {
+          definitions: document.querySelectorAll('#' + CSS.escape(gradient.id)).length,
+          referencesGradient: svg.querySelector('circle')!.getAttribute('fill')!.includes('#' + gradient.id),
+          embedded: getComputedStyle(svg.querySelector('.embedded-ink')!).fill
+        };
+      })).toEqual({
+        definitions: 1, referencesGradient: true, embedded: 'rgb(0, 0, 255)'
+      });
+
       for (const route of ['/print/slides/', '/print/handout/', '/transcript/']) {
         await page.goto(`${staticServer.origin}${route}`);
         const printed = page.locator('svg.diagram');

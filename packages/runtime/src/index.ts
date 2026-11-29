@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { renderFinalBuild, rewriteInlineSvgCssUrls, splitRelativeCssUrls, type CssUrlPart, type Deck, type DeckSize, type NotesPublicPolicy, type Slide, type SlideBackground, type SlideBackgroundOverlay } from '@ajfisher/presso-core';
+import { renderFinalBuild, rewriteInlineSvgMarkup, splitRelativeCssUrls, type CssUrlPart, type Deck, type DeckSize, type NotesPublicPolicy, type Slide, type SlideBackground, type SlideBackgroundOverlay } from '@ajfisher/presso-core';
 export { renderTranscriptMarkdown, resolveTranscriptProfile, TRANSCRIPT_PROFILES, type TranscriptMarkdownOptions, type TranscriptProfile } from './transcript.js';
 
 export type RenderMode =
@@ -309,14 +309,14 @@ function isVoidHtmlTag(tagName: string): boolean {
   return new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']).has(tagName);
 }
 
-function renderSlide(slide: Slide, context: RenderContext): string {
+function renderSlide(slide: Slide, context: RenderContext, preview = false): string {
   const classNames = ['presso-slide', ...slide.class].join(' ');
   const target = slide.targetTimeSeconds === undefined ? '' : secondsToClock(slide.targetTimeSeconds);
   const background = renderBackground(slide.background);
   const finalBuild = context.mode.startsWith('print-') ? renderFinalBuild(slide.bodyHtml, slide.buildSteps) : undefined;
   return renderTemplate('slide', {
     backgroundKind: escapeAttr(background.kind),
-    bodyHtml: rewriteRelativeHtml(finalBuild?.bodyHtml ?? slide.bodyHtml, context.assetPrefix),
+    bodyHtml: rewriteRelativeHtml(finalBuild?.bodyHtml ?? slide.bodyHtml, context.assetPrefix, preview),
     buildCurrentStepAttr: finalBuild ? ` data-build-current-step="${finalBuild.step}"` : '',
     buildSteps: String(slide.buildSteps),
     classNames: escapeAttr(classNames),
@@ -402,7 +402,7 @@ function renderPresenter(deck: Deck, context: RenderContext): string {
     icons: renderTemplate('presenterIcons'),
     previews: deck.slides.map((slide) => renderTemplate('presenterPreviewTemplate', {
       index: String(slide.index),
-      slideHtml: renderSlide(slide, context),
+      slideHtml: renderSlide(slide, context, true),
       title: escapeAttr(slide.title)
     })).join('\n')
   });
@@ -515,8 +515,8 @@ function normalizeCssAssetHref(value: string): string {
   return `../${value.replace(/^\.\//, '')}`;
 }
 
-function rewriteRelativeHtml(html: string, prefix: string): string {
-  const withSvgUrls = prefix ? rewriteInlineSvgCssUrls(html, (url) => normalizeHref(url, prefix)) : html;
+function rewriteRelativeHtml(html: string, prefix: string, preview = false): string {
+  const withSvgUrls = prefix || preview ? rewriteInlineSvgMarkup(html, (url) => normalizeHref(url, prefix), preview) : html;
   return rewriteSrcset(withSvgUrls, prefix).replace(/\b(src|href)=(["'])(.*?)\2/gi, (match, attr: string, quote: string, value: string) => {
     if (!value) return match;
     return `${attr}=${quote}${normalizeHref(value, prefix)}${quote}`;
