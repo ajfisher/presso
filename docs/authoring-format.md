@@ -651,6 +651,24 @@ vars:
 
 ### Charts And SVG
 
+Use `::svg` to inline a drawing from a deck-relative file. The theme can
+style the drawing's elements and its build attributes work like raw HTML.
+
+```markdown
+::svg{src="./assets/build-diagram.svg" class="build-diagram" title="A draft moves to review"}
+```
+
+The directive keeps the drawing's `viewBox` and drops root `width` and
+`height` attributes so the theme can size it. The `class` is added to the
+root. `title` supplies an image label when the drawing has none. Author
+builds using `data-build-item` and `data-build-step` inside the file.
+Print, PDF and transcripts include the finished drawing. A missing file
+stops the build and identifies the slide and path.
+
+SVG resource links are resolved from the drawing's directory. For a
+standalone Markdown transcript, give the SVG its own fill and stroke
+defaults and use a Markdown renderer that permits inline SVG.
+
 For SVG or chart-heavy slides:
 
 ```markdown

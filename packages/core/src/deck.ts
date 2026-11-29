@@ -5,6 +5,7 @@ import { normalizeSlideBackground } from './background.js';
 import { loadConfig } from './config.js';
 import { listMarkdownFiles, pathExists, slugify, toPosixPath } from './fs.js';
 import { renderSlideMarkdown } from './markdown.js';
+import { createSvgLoader, type LoadSvg } from './svg.js';
 import { applyTiming } from './timing.js';
 import type { Deck, OrderCheckResult, ResolvedPressoConfig, Slide } from './types.js';
 
@@ -32,7 +33,8 @@ export async function loadFolderSlides(config: ResolvedPressoConfig): Promise<Sl
     throw new Error(`Slide folder not found: ${slideDir}`);
   }
   const files = await orderedSlideFiles(config.rootDir, slideDir);
-  return Promise.all(files.map((file, index) => readSlideFile(file, config.rootDir, index)));
+  const loadSvg = createSvgLoader(config.rootDir);
+  return Promise.all(files.map((file, index) => readSlideFile(file, config.rootDir, index, loadSvg)));
 }
 
 export async function orderedSlideFiles(rootDir: string, slideDir = path.join(rootDir, 'slides')): Promise<string[]> {
@@ -62,7 +64,8 @@ export async function loadSingleFileSlides(config: ResolvedPressoConfig): Promis
   }
   const content = await fs.readFile(filePath, 'utf8');
   const sections = parseSingleFileSlideSections(content);
-  return sections.map((section, index) => buildSlide(section.content.trim(), filePath, config.rootDir, index));
+  const loadSvg = createSvgLoader(config.rootDir);
+  return sections.map((section, index) => buildSlide(section.content.trim(), filePath, config.rootDir, index, loadSvg));
 }
 
 export function parseSingleFileSlideSections(content: string): SingleFileSlideSection[] {
@@ -108,16 +111,16 @@ export function checkOrder(allFiles: string[], orderedFiles: string[]): OrderChe
   return { missing, duplicate, orphaned };
 }
 
-async function readSlideFile(filePath: string, rootDir: string, index: number): Promise<Slide> {
+async function readSlideFile(filePath: string, rootDir: string, index: number, loadSvg: LoadSvg): Promise<Slide> {
   const content = await fs.readFile(filePath, 'utf8');
-  return buildSlide(content, filePath, rootDir, index);
+  return buildSlide(content, filePath, rootDir, index, loadSvg);
 }
 
-function buildSlide(content: string, filePath: string, rootDir: string, index: number): Slide {
+function buildSlide(content: string, filePath: string, rootDir: string, index: number, loadSvg: LoadSvg): Slide {
   const parsed = matter(content);
   const metadata = parsed.data as Record<string, unknown>;
   const id = String(metadata.id ?? slugify(path.basename(filePath, path.extname(filePath)).replace(/^\d+-?/, '')));
-  const rendered = renderSlideMarkdown(parsed.content, { slideId: id });
+  const rendered = renderSlideMarkdown(parsed.content, { slideId: id, loadSvg });
   const sourcePath = toPosixPath(path.relative(rootDir, filePath));
   const title = getTitle(metadata, rendered.bodyMarkdown, filePath);
   const classes = metadata.class === undefined
@@ -139,6 +142,7 @@ function buildSlide(content: string, filePath: string, rootDir: string, index: n
     time: metadata.time === undefined ? undefined : String(metadata.time),
     bodyMarkdown: rendered.bodyMarkdown,
     bodyHtml: rendered.bodyHtml,
+    ...(rendered.inlineSvgTranscripts ? { inlineSvgTranscripts: rendered.inlineSvgTranscripts } : {}),
     notesMarkdown: rendered.notesMarkdown,
     notesHtml: rendered.notesHtml,
     metadata

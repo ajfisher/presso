@@ -100,6 +100,7 @@ export interface Slide {
   targetTimeSource?: 'authored' | 'interpolated';
   bodyMarkdown: string;
   bodyHtml: string;
+  inlineSvgTranscripts?: string[];
   notesMarkdown: string;
   notesHtml: string;
   metadata: Record<string, unknown>;

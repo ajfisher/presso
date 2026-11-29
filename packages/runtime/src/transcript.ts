@@ -61,9 +61,12 @@ function renderTranscriptSection(slide: Slide, deck: Deck, profile: TranscriptPr
   const includeVisual = profile === 'notes-visuals' && visual;
   const bodyMatchesVisual = normalizeText(statementMarkdown(body)) === normalizeText(visual);
   const bodyContent = includeBody && (profile === 'full' || !bodyMatchesVisual) ? body : '';
+  const includeDiagrams = profile === 'full' || (profile === 'notes-visuals' &&
+    (slide.metadata.transcriptVisual === undefined || slide.metadata.transcriptVisual === true));
   const content = [
     includeVisual ? visual : '',
     bodyContent,
+    ...(includeDiagrams ? slide.inlineSvgTranscripts ?? [] : []),
     notes
   ].filter((value) => value.trim());
 

@@ -869,6 +869,65 @@ vars:
     expect(tolerant).toEqual({ code: 0, stdout: '[]\n', stderr: '' });
   }, 30000);
 
+  it('renders themed inline SVG builds in dev, static, presenter and printed output', async () => {
+    const deck = path.resolve('test/fixtures/inline-svg');
+    const output = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-inline-svg-'));
+    tmpRoots.push(output);
+    const staticServer = await serveStatic(await buildStatic(deck, output));
+    let devServer: Awaited<ReturnType<typeof startDevServer>> | undefined;
+    let browser: Browser | undefined;
+    try {
+      devServer = await startDevServer(deck);
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      const drawing = page.locator('.presso-slide.is-active svg.diagram');
+      for (const origin of [staticServer.origin, devServer.origin]) {
+        await page.goto(origin, { waitUntil: 'domcontentloaded' });
+        await expectCurrentSlide(page, 0);
+        expect(await drawing.getAttribute('viewBox')).toBe('0 0 240 120');
+        expect(await drawing.getAttribute('aria-label')).toBe('Build line');
+        expect(await drawing.locator('image').getAttribute('href')).toBe(`${origin === devServer.origin ? '/' : ''}assets/tiny.svg?palette=base#mark`);
+        expect(await drawing.locator('.dot').evaluate((item) => getComputedStyle(item).fill)).toBe('rgb(21, 123, 97)');
+        expect(await page.evaluate(() => Reflect.has(window, 'svgScriptRan'))).toBe(false);
+        const visibility = () => drawing.locator('[data-build-item]').evaluateAll((items) => (
+          items.map((item) => getComputedStyle(item).visibility)
+        ));
+        expect(await visibility()).toEqual(['hidden', 'hidden']);
+        for (const [index, buildStep] of [[0, 1], [0, 2], [1, 0]]) {
+          const update = origin === devServer.origin ? page.waitForResponse((response) => (
+            new URL(response.url()).pathname === '/state' && response.request().method() === 'POST'
+          ), { timeout: 5000 }) : undefined;
+          await page.keyboard.press('ArrowRight');
+          if (update) expect(await (await update).json()).toMatchObject({ index, buildStep });
+          await expectCurrentSlide(page, index!);
+          await expectCurrentBuildStep(page, buildStep!);
+          if (index === 0) expect(await visibility()).toEqual(buildStep === 1 ? ['visible', 'hidden'] : ['visible', 'visible']);
+        }
+      }
+
+      for (const route of ['/embed/', '/presenter/']) {
+        await page.goto(`${staticServer.origin}${route}`, { waitUntil: 'domcontentloaded' });
+        await expectCurrentSlide(page, 0);
+        expect(await drawing.count()).toBe(1);
+      }
+      for (const route of ['/print/slides/', '/print/handout/', '/transcript/']) {
+        await page.goto(`${staticServer.origin}${route}`);
+        expect(await page.locator('svg.diagram').locator('.end').evaluate((item) => getComputedStyle(item).visibility)).toBe('visible');
+      }
+      const transcript = await fs.readFile(path.join(output, 'transcript.md'), 'utf8');
+      expect(transcript).toContain('class="authored-diagram diagram"');
+      expect(transcript).toContain('class="end"');
+      expect(transcript).not.toContain('::svg{');
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await Promise.all([staticServer.close(), devServer?.close()]);
+      }
+    }
+  }, 30000);
+
   it('syncs controller state with the deck and presenter over the dev server', async () => {
     const devServer = await startDevServer();
     const playwright = await import('playwright');

@@ -13,6 +13,9 @@ Use metadata to select a layout; let CSS do the work.
   <text x="0" y="28" fill="currentColor" data-build-item data-build-step="1">Layout: reviewed</text>
 </svg>
 
+::svg{src="./assets/build-diagram.svg" class="build-diagram" title="A draft moves to review"}
+
 :::notes
 Section slides are useful as chapter breaks during longer talks.
+The diagram comes from a separate SVG file. Advance twice to complete it.
 :::

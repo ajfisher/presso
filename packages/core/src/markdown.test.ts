@@ -1,7 +1,87 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defaultTreeAdapter, parseFragment, serializeOuter } from 'parse5';
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown, renderSlideMarkdown, stripContainerDirectives } from './index.js';
+import { createSvgLoader } from './svg.js';
+
+const svgFixture = new URL('../../../test/fixtures/inline-svg/', import.meta.url);
 
 describe('markdown rendering', () => {
+  it('round-trips an inline SVG fixture through parse5 with SVG names and element order', () => {
+    const source = readFileSync(new URL('assets/reveal.svg', svgFixture), 'utf8');
+    const root = parseFragment(source).childNodes.find(defaultTreeAdapter.isElementNode)!;
+    const output = serializeOuter(root);
+    expect(output).toContain('viewBox="0 0 240 120"');
+    expect(output).toContain('pathLength="100"');
+    expect(output).toContain('xlink:href="#svg-test-line"');
+    const roundTrip = parseFragment(output).childNodes.find(defaultTreeAdapter.isElementNode)!;
+    expect(roundTrip.childNodes.filter(defaultTreeAdapter.isElementNode).map(({ tagName }) => tagName)).toEqual([
+      'defs', 'title', 'circle', 'image', 'use', 'circle', 'script'
+    ]);
+    const shape = roundTrip.childNodes.filter(defaultTreeAdapter.isElementNode)[2];
+    expect(shape?.childNodes).toEqual([]);
+  });
+
+  it('inlines a local diagram with a responsive root, safe markup and a build count', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(svgFixture));
+    const slide = renderSlideMarkdown(`Before.
+::svg{src="./assets/reveal.svg" class="diagram" title="Proof diagram"}
+After **the diagram**.`, { slideId: 'diagram', loadSvg });
+    const svg = parseFragment(slide.bodyHtml).childNodes.filter(defaultTreeAdapter.isElementNode).find(({ tagName }) => tagName === 'svg');
+    expect(svg).toBeDefined();
+    expect(Object.fromEntries(svg!.attrs.map(({ name, value }) => [name, value]))).toMatchObject({
+      class: 'authored-diagram diagram', viewBox: '0 0 240 120', role: 'img', 'aria-label': 'Proof diagram'
+    });
+    expect(svg!.attrs.some(({ name }) => name === 'width' || name === 'height')).toBe(false);
+    expect(slide.bodyHtml).not.toMatch(/<\?xml|<!DOCTYPE|<script|onload=|presso-svg-[\da-f-]+/i);
+    expect(slide.bodyHtml).toContain('pathLength="100"');
+    expect(slide.bodyHtml).toContain('xlink:href="#svg-test-line"');
+    expect(slide.bodyHtml).toContain('href="assets/tiny.svg?palette=base#mark"');
+    expect(slide.bodyHtml).toContain('<p>After <strong>the diagram</strong>.</p>');
+    expect(slide.buildSteps).toBe(2);
+    expect(slide.inlineSvgTranscripts?.[0]).toContain('class="end"');
+    const transcript = parseFragment(renderMarkdown(slide.inlineSvgTranscripts![0]!));
+    const transcriptSvg = transcript.childNodes.filter(defaultTreeAdapter.isElementNode).find(({ tagName }) => tagName === 'svg');
+    expect(transcriptSvg?.childNodes.filter(defaultTreeAdapter.isElementNode).some(({ attrs }) => (
+      attrs.some(({ name, value }) => name === 'class' && value === 'end')
+    ))).toBe(true);
+  });
+
+  it('keeps SVG directives on their own fragment steps and suppresses an expired diagram in Markdown output', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(svgFixture));
+    const slide = renderSlideMarkdown(`:::fragment{until="3"}
+Explanation.
+::svg{src="./assets/reveal.svg"}
+:::`, { slideId: 'ranged', loadSvg });
+    expect(slide.buildSteps).toBe(3);
+    expect(slide.bodyHtml).toContain('<p data-build-item data-build-step="1" data-build-until="3">Explanation.</p>');
+    expect(slide.bodyHtml).toContain('<svg data-build-item data-build-step="2" data-build-until="3"');
+    expect(slide.inlineSvgTranscripts).toBeUndefined();
+  });
+
+  it('keeps inlined diagrams inside grouped fragments as a single step', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(svgFixture));
+    const slide = renderSlideMarkdown(`:::fragment{as="group"}
+::svg{src="./assets/reveal.svg"}
+:::`, { slideId: 'group', loadSvg });
+    expect(slide.buildSteps).toBe(1);
+    expect(slide.bodyHtml).toContain('data-build-step="1" data-build-group');
+    expect(slide.bodyHtml).toContain('class="end"');
+    expect(slide.bodyHtml.match(/data-build-step/g)).toHaveLength(1);
+  });
+
+  it('reports SVG paths and slide IDs and leaves fenced SVG examples literal', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(svgFixture));
+    const directive = '::svg{src="./assets/missing.svg"}';
+    expect(() => renderSlideMarkdown(directive, { slideId: 'missing', loadSvg }))
+      .toThrow(/\.\/assets\/missing\.svg" on slide "missing"\. SVG file not found/);
+    expect(() => renderSlideMarkdown('::svg{src="../layout-check/theme.css"}', { slideId: 'outside', loadSvg }))
+      .toThrow(/on slide "outside"\. Use a file path relative to the deck root/);
+    expect(renderSlideMarkdown(`\`\`\`markdown\n${directive}\n\`\`\``, { slideId: 'example', loadSvg }).bodyHtml)
+      .toContain('::svg{src=&quot;./assets/missing.svg&quot;}');
+  });
+
   it('extracts notes from slide body', () => {
     const rendered = renderSlideMarkdown('# Slide\n\n:::notes\n**Private** notes\n:::');
     expect(rendered.bodyHtml).toContain('<h1>Slide</h1>');

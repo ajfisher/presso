@@ -1,0 +1,8 @@
+.diagram {
+  width: 360px;
+  height: auto;
+}
+
+.diagram .dot {
+  fill: rgb(21 123 97);
+}

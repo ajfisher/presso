@@ -1,8 +1,12 @@
-import { marked } from 'marked';
-import { defaultTreeAdapter, html, parseFragment, serialize, type DefaultTreeAdapterTypes } from 'parse5';
+import { randomUUID } from 'node:crypto';
+import { Marked, marked } from 'marked';
+import { defaultTreeAdapter, html, parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
+import { configureInlineSvg, renderTranscriptSvgs, type LoadSvg } from './svg.js';
 
 const NOTES_RE = /^:::notes\s*\n([\s\S]*?)\n:::\s*$/m;
 const INLINE_DIRECTIVE_RE = /^::([a-zA-Z][\w-]*)(\{[^}]*\})?\s*$/gm;
+const SVG_DIRECTIVE_RE = /^::svg(\{[^}\r\n]*\})?[ \t]*(?:\n|$)/;
+const SVG_PLACEHOLDER_RE = /<!--(presso-svg-[0-9a-f-]{36})-->/g;
 const CONTAINER_DIRECTIVES = new Set(['columns', 'column', 'logos', 'quote-image', 'fragment']);
 const CONTAINER_DIRECTIVE_OPEN_RE = /^:::([a-zA-Z][\w-]*)(\{[^}]*\})?\s*$/;
 const CONTAINER_DIRECTIVE_CLOSE_RE = /^:::\s*$/;
@@ -16,6 +20,7 @@ marked.use({
 export interface RenderedMarkdown {
   bodyMarkdown: string;
   bodyHtml: string;
+  inlineSvgTranscripts?: string[];
   buildSteps: number;
   notesMarkdown: string;
   notesHtml: string;
@@ -27,11 +32,15 @@ export interface RenderMarkdownOptions {
 
 export interface RenderSlideMarkdownOptions {
   slideId?: string;
+  loadSvg?: LoadSvg;
 }
 
 interface RenderContext {
   buildSteps: number;
   slideId?: string;
+  parser?: Marked;
+  svgMarkup?: Map<string, string>;
+  insideBuildGroup?: boolean;
 }
 
 interface MarkdownToken {
@@ -47,14 +56,58 @@ interface ContainerDirective {
 export function renderSlideMarkdown(markdown: string, options: RenderSlideMarkdownOptions = {}): RenderedMarkdown {
   const { bodyMarkdown, notesMarkdown } = extractNotes(markdown);
   const context: RenderContext = { buildSteps: 0, slideId: options.slideId };
-  const bodyHtml = renderMarkdownInternal(bodyMarkdown, { breaks: true }, context, true);
+  if (bodyMarkdown.includes('::svg')) {
+    context.svgMarkup = new Map();
+    context.parser = createSlideParser(context, options.loadSvg);
+  }
+  const preparedHtml = renderMarkdownInternal(bodyMarkdown, { breaks: true }, context, true);
+  const bodyHtml = context.svgMarkup?.size
+    ? preparedHtml.replace(SVG_PLACEHOLDER_RE, (placeholder, id) => context.svgMarkup?.get(id) ?? placeholder)
+    : preparedHtml;
+  const inlineSvgTranscripts = context.svgMarkup?.size ? renderTranscriptSvgs(parseSlideBody(bodyHtml)) : [];
   return {
     bodyMarkdown: bodyMarkdown.trim(),
     bodyHtml,
+    ...(inlineSvgTranscripts.length ? { inlineSvgTranscripts } : {}),
     buildSteps: Math.max(context.buildSteps, highestBuildStep(bodyHtml, context)),
     notesMarkdown: notesMarkdown.trim(),
     notesHtml: renderMarkdown(notesMarkdown, { breaks: false })
   };
+}
+
+function createSlideParser(context: RenderContext, loadSvg?: LoadSvg): Marked {
+  return new Marked({ gfm: true, extensions: [{
+    name: 'pressoSvg',
+    level: 'block',
+    start: (source) => source.search(/^::svg(?:\{|[ \t]*$)/m),
+    tokenizer(source) {
+      const match = SVG_DIRECTIVE_RE.exec(source);
+      if (match) return { type: 'pressoSvg', raw: match[0], attrs: parseAttrs(match[1] ?? '') };
+    },
+    renderer(token) {
+      const attrs = token.attrs as Record<string, string>;
+      const source = attrs.src?.trim();
+      if (!source) throw new Error(`SVG directive${slideLabel(context)} needs a src path.`);
+      try {
+        if (!loadSvg) throw new Error('A deck root is required to read SVG files.');
+        const svg = loadSvg(source);
+        configureInlineSvg(svg, attrs, source);
+        if (context.insideBuildGroup) {
+          if (svg.attrs.some(({ name }) => name === 'data-build-item')) clearBuildAttributes(svg, context);
+          for (const item of collectBuildItems(svg)) clearBuildAttributes(item, context);
+        }
+        const id = `presso-svg-${randomUUID()}`;
+        context.svgMarkup!.set(id, serialize(svg));
+        // Hold the SVG children outside Markdown until the slide and any enclosing fragments are rendered.
+        svg.childNodes = [];
+        defaultTreeAdapter.appendChild(svg, defaultTreeAdapter.createCommentNode(id));
+        return `${serializeOuter(svg)}\n`;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Cannot inline SVG "${source}"${slideLabel(context)}. ${message}`);
+      }
+    }
+  }] });
 }
 
 function highestBuildStep(bodyHtml: string, context: RenderContext): number {
@@ -71,7 +124,7 @@ function parseSlideBody(bodyHtml: string) {
   return parseFragment(body, bodyHtml, {});
 }
 
-function collectBuildItems(body: DefaultTreeAdapterTypes.DocumentFragment): BuildItem[] {
+function collectBuildItems(body: Pick<DefaultTreeAdapterTypes.DocumentFragment, 'childNodes'>): BuildItem[] {
   const pending = [...body.childNodes];
   const items: BuildItem[] = [];
   while (pending.length) {
@@ -134,7 +187,7 @@ function renderMarkdownInternal(
   }
   const renderOptions = { breaks: options.breaks ?? true };
   const prepared = transformDirectives(markdown, renderOptions, context, collectBuilds);
-  return marked.parse(prepared, { async: false, gfm: true, breaks: renderOptions.breaks }) as string;
+  return (context?.parser ?? marked).parse(prepared, { async: false, gfm: true, breaks: renderOptions.breaks }) as string;
 }
 
 export function extractNotes(markdown: string): { bodyMarkdown: string; notesMarkdown: string } {
@@ -151,6 +204,7 @@ function transformDirectives(markdown: string, options: Required<RenderMarkdownO
   let output = transformContainerDirectives(markdown, options, context, collectBuilds);
 
   output = output.replace(INLINE_DIRECTIVE_RE, (_full, name: string, rawAttrs = '') => {
+    if (name === 'svg' && context?.parser) return _full;
     const attrs = parseAttrs(rawAttrs);
     if (name === 'iframe') {
       const src = escapeHtml(attrs.src ?? '');
@@ -319,16 +373,20 @@ function renderBuildFragment(
   if (attrs.as === 'group') {
     const step = nextBuildStep(context);
     const stagger = attrs.stagger === undefined ? undefined : readBuildTime(attrs.stagger, 'stagger', context);
-    const body = parseSlideBody(renderMarkdownInternal(content.trim(), options, context));
-    for (const item of collectBuildItems(body)) {
-      validateBuildDelay(item, context);
-      item.attrs = item.attrs.filter(({ name }) => !BUILD_ITEM_ATTRIBUTES.has(name));
+    let body;
+    const wasInsideBuildGroup = context.insideBuildGroup;
+    context.insideBuildGroup = true;
+    try {
+      body = parseSlideBody(renderMarkdownInternal(content.trim(), options, context));
+    } finally {
+      context.insideBuildGroup = wasInsideBuildGroup;
     }
+    for (const item of collectBuildItems(body)) clearBuildAttributes(item, context);
     markGroupChildren(body, stagger);
     return `${wrapper}${buildItemAttrs(step, itemAttrs)} data-build-group>${serialize(body)}</div>`;
   }
   const prepared = transformDirectives(content.trim(), options, context, false);
-  const tokens = buildTokens(prepared);
+  const tokens = buildTokens(prepared, context);
   const html = tokens.map((token) => renderBuildToken(token, options, context, itemAttrs)).join('\n');
   return `${wrapper}>${html}</div>`;
 }
@@ -363,17 +421,22 @@ function validateBuildDelay(item: BuildItem, context: RenderContext): void {
   if (delay !== undefined) readBuildTime(delay, 'data-build-delay', context);
 }
 
+function clearBuildAttributes(item: BuildItem, context: RenderContext): void {
+  validateBuildDelay(item, context);
+  item.attrs = item.attrs.filter(({ name }) => !BUILD_ITEM_ATTRIBUTES.has(name));
+}
+
 function slideLabel(context: RenderContext): string {
   return context.slideId === undefined ? '' : ` on slide "${context.slideId}"`;
 }
 
-function buildTokens(markdown: string): MarkdownToken[] {
-  return (marked.lexer(markdown, { gfm: true }) as MarkdownToken[])
+function buildTokens(markdown: string, context: RenderContext): MarkdownToken[] {
+  return ((context.parser ?? marked).lexer(markdown) as MarkdownToken[])
     .filter((token) => token.type !== 'space' && token.raw?.trim());
 }
 
 function renderBuildToken(token: MarkdownToken, options: Required<RenderMarkdownOptions>, context: RenderContext, itemAttrs: string): string {
-  const html = marked.parse(token.raw ?? '', { async: false, gfm: true, breaks: options.breaks }) as string;
+  const html = (context.parser ?? marked).parse(token.raw ?? '', { async: false, gfm: true, breaks: options.breaks }) as string;
   if (token.type === 'list') {
     return markDirectListItems(html, context, itemAttrs);
   }

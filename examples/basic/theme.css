@@ -10,3 +10,26 @@
   font-size: 5rem;
 }
 
+.build-diagram {
+  width: min(440px, 100%);
+  height: auto;
+
+  .diagram-link {
+    fill: none;
+    stroke: var(--presso-accent);
+    stroke-width: 4;
+  }
+
+  .diagram-node rect {
+    fill: #3f2d4b;
+    stroke: var(--presso-accent);
+    stroke-width: 2;
+  }
+
+  .diagram-node text {
+    fill: currentColor;
+    text-anchor: middle;
+    font-size: 20px;
+  }
+}
+
