@@ -212,7 +212,7 @@ Explanation.
   it('keeps SVG references from ended parts in the Markdown transcript', () => {
     const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
     const { bodyHtml, inlineSvgTranscripts } = renderSlideMarkdown(
-      '::svg{src="./assets/transcript-resources.svg" show="stable" until="intro=1"}', { loadSvg }
+      '::svg{src="./assets/transcript-resources.svg" show="stable" until="intro=1 standalone=1"}', { loadSvg }
     );
     expect(bodyHtml).toContain('data-svg-id="intro-art"');
     const transcript = inlineSvgTranscripts?.[0] ?? '';
@@ -225,7 +225,10 @@ Explanation.
     expect(transcript).toContain(`aria-describedby="${id('detail')}"`);
     expect(transcript).toContain(`href="#${id('source')}"`);
     expect(transcript).toContain('#' + id('shade'));
-    expect(transcript).toMatch(/<defs><rect [^>]*data-svg-id="source"/);
+    expect(transcript).toContain('<defs><g data-part="intro"');
+    expect(id('standalone-title')).toBeTruthy();
+    expect(transcript).toContain(`aria-labelledby="${id('standalone-title')}"`);
+    expect(transcript).toMatch(/<defs><rect [^>]*data-svg-id="old-shape"/);
     expect(transcript).not.toContain('data-svg-id="intro-art"');
   });
 

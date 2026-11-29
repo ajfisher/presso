@@ -471,14 +471,18 @@ function removeEndedBuilds(svg: SvgElement): void {
     root || (inherited && !hasBuildEnd(node))
   ));
 
-  function retain(node: SvgElement, inherited: boolean): boolean {
-    const included = required.has(node) || (inherited && !hasBuildEnd(node));
+  function retain(node: SvgElement, inherited: boolean, withinDefinition = false): boolean {
+    const ended = hasBuildEnd(node);
+    const definition = withinDefinition || (node.namespaceURI === html.NS.SVG && SVG_RESOURCE_TAGS.has(node.tagName));
+    const included = required.has(node) || (inherited && !ended);
     let retained = included;
     for (const child of [...node.childNodes]) {
-      const keep = defaultTreeAdapter.isElementNode(child) ? retain(child, included) : included;
+      const keep = defaultTreeAdapter.isElementNode(child) ? retain(child, included, definition) : included;
       if (keep) retained = true;
       else defaultTreeAdapter.detachNode(child);
     }
+    // A retained label can keep its expired ancestor structurally present, even when that ancestor paints.
+    if (retained && inherited && ended && !definition) hiddenTargets.add(node);
     return retained;
   }
 
