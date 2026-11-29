@@ -108,7 +108,10 @@ function selectParts(svg: SvgElement, attrs: Record<string, string>): number {
 
   const available = new Set<string>();
   const scopes = new Map<SvgElement, PartScope>();
-  const { required, hiddenTargets } = referencedResources(svg, timings);
+  const { required, hiddenTargets } = referencedResources(svg, (node, inherited, root) => {
+    const name = root ? undefined : svgAttribute(node, 'data-part')?.trim();
+    return name ? timings.has(name) : inherited;
+  });
   projectParts(svg, true, timings, available, scopes, required, true);
   const unknown = [...timings.keys()].filter((name) => !available.has(name));
   if (unknown.length) {
@@ -178,7 +181,9 @@ function projectParts(
 
 const SVG_RESOURCE_TAGS = new Set(['defs', 'symbol', 'linearGradient', 'radialGradient', 'pattern', 'clipPath', 'mask', 'filter', 'marker', 'title', 'desc']);
 
-function referencedResources(svg: SvgElement, timings: Map<string, PartTiming>): {
+function referencedResources(
+  svg: SvgElement, isSelected: (node: SvgElement, inherited: boolean, root: boolean) => boolean
+): {
   required: Set<SvgElement>; hiddenTargets: Set<SvgElement>;
 } {
   const targets = new Map<string, { node: SvgElement; definition: boolean }>();
@@ -213,8 +218,7 @@ function referencedResources(svg: SvgElement, timings: Map<string, PartTiming>):
   }
 
   function collect(node: SvgElement, inherited: boolean, root = false, baseline = false): boolean {
-    const name = root ? undefined : svgAttribute(node, 'data-part')?.trim();
-    const included = name ? timings.has(name) : inherited;
+    const included = isSelected(node, inherited, root);
     let retained = included;
     for (const child of node.childNodes) {
       if (defaultTreeAdapter.isElementNode(child) && collect(child, included, false, baseline)) retained = true;
@@ -251,7 +255,7 @@ function referencedResources(svg: SvgElement, timings: Map<string, PartTiming>):
   return { required, hiddenTargets };
 }
 
-function hideReferenceTargets(targets: Set<SvgElement>, scopes: Map<SvgElement, PartScope>): void {
+function hideReferenceTargets(targets: Set<SvgElement>, scopes?: Map<SvgElement, PartScope>): void {
   for (const node of targets) {
     const parent = node.parentNode;
     if (!parent) continue;
@@ -266,7 +270,7 @@ function hideReferenceTargets(targets: Set<SvgElement>, scopes: Map<SvgElement, 
     defaultTreeAdapter.insertBefore(parent, defs, node);
     defaultTreeAdapter.detachNode(node);
     defaultTreeAdapter.appendChild(defs, node);
-    scopes.set(defs, { earliest: Infinity, latest: -Infinity, referenceOnly: true });
+    scopes?.set(defs, { earliest: Infinity, latest: -Infinity, referenceOnly: true });
   }
 }
 
@@ -461,10 +465,23 @@ function hasBuildEnd(element: SvgElement): boolean {
   return svgAttribute(element, 'data-build-item') !== undefined && Number.isSafeInteger(end) && end > 0;
 }
 
-function removeEndedBuilds(element: SvgElement): void {
-  for (const child of [...element.childNodes]) {
-    if (!defaultTreeAdapter.isElementNode(child)) continue;
-    if (hasBuildEnd(child)) defaultTreeAdapter.detachNode(child);
-    else removeEndedBuilds(child);
+function removeEndedBuilds(svg: SvgElement): void {
+  if (![...svgElements(svg)].some(hasBuildEnd)) return;
+  const { required, hiddenTargets } = referencedResources(svg, (node, inherited, root) => (
+    root || (inherited && !hasBuildEnd(node))
+  ));
+
+  function retain(node: SvgElement, inherited: boolean): boolean {
+    const included = required.has(node) || (inherited && !hasBuildEnd(node));
+    let retained = included;
+    for (const child of [...node.childNodes]) {
+      const keep = defaultTreeAdapter.isElementNode(child) ? retain(child, included) : included;
+      if (keep) retained = true;
+      else defaultTreeAdapter.detachNode(child);
+    }
+    return retained;
   }
+
+  retain(svg, true);
+  hideReferenceTargets(hiddenTargets);
 }

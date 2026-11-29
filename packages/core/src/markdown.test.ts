@@ -164,7 +164,8 @@ Explanation.
     expect(bodyHtml).toContain(`#${id('crop')}`);
     expect(bodyHtml).toContain('transform="translate(10 0)"');
     expect(bodyHtml).toContain('data-part="inner"');
-    expect(bodyHtml).toContain('<style>.ink { stroke: rgb(213 56 25); }</style>');
+    expect(bodyHtml).toContain('<style>.ink:where([data-svg-instance=');
+    expect(bodyHtml).toContain('stroke: rgb(213 56 25);');
     expect(bodyHtml).not.toContain('data-part="outer"');
     expect(bodyHtml).not.toContain('unselected-artwork');
     expect(bodyHtml).not.toContain('data-svg-id="source"');
@@ -208,11 +209,31 @@ Explanation.
     expect(bodyHtml).not.toContain('unselected-artwork');
   });
 
+  it('keeps SVG references from ended parts in the Markdown transcript', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const { bodyHtml, inlineSvgTranscripts } = renderSlideMarkdown(
+      '::svg{src="./assets/transcript-resources.svg" show="stable" until="intro=1"}', { loadSvg }
+    );
+    expect(bodyHtml).toContain('data-svg-id="intro-art"');
+    const transcript = inlineSvgTranscripts?.[0] ?? '';
+    const id = (name: string) => transcript.match(new RegExp(`id="([^"]+)"[^>]* data-svg-id="${name}"`))?.[1];
+    expect(id('label')).toBeTruthy();
+    expect(id('detail')).toBeTruthy();
+    expect(id('shade')).toBeTruthy();
+    expect(id('source')).toBeTruthy();
+    expect(transcript).toContain(`aria-labelledby="${id('label')}"`);
+    expect(transcript).toContain(`aria-describedby="${id('detail')}"`);
+    expect(transcript).toContain(`href="#${id('source')}"`);
+    expect(transcript).toContain('#' + id('shade'));
+    expect(transcript).toMatch(/<defs><rect [^>]*data-svg-id="source"/);
+    expect(transcript).not.toContain('data-svg-id="intro-art"');
+  });
+
   it('reports unknown parts, known names and conflicting declarations with the slide and path', () => {
     const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
     const options = { slideId: 'shared-drawing', loadSvg };
     expect(() => renderSlideMarkdown('::svg{src="./assets/loop.svg" steps="missing=1"}', options)).toThrow(
-      /\.\/assets\/loop\.svg" on slide "shared-drawing"\. Unknown SVG part "missing"\. Available parts: cluster, review, gate, wrapper, child/
+      /^Cannot inline SVG "\.\/assets\/loop\.svg" on slide "shared-drawing"\. Unknown SVG part "missing"\. Available parts: cluster, review, gate, wrapper, child\.$/
     );
     expect(() => renderSlideMarkdown('::svg{src="./assets/loop.svg" show="gate" steps="gate=2"}', options))
       .toThrow(/Part "gate" appears in both show and steps/);
