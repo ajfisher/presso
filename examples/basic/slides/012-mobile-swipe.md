@@ -7,6 +7,10 @@ class:
 
 ## Mobile swipe demo
 
+<svg aria-hidden="true" width="220" height="52" viewBox="-30 0 220 52">
+  <rect data-morph="starter-layout-bar" x="10" y="24" width="130" height="8" rx="4" fill="currentColor" transform="translate(10 0)"/>
+</svg>
+
 Swipe left to advance.
 Swipe right to go back.
 

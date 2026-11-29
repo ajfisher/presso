@@ -607,6 +607,47 @@ Draft ready for review.
 Static HTML presentation routes keep interactive builds. Print, PDF, handouts,
 and the HTML transcript show the final step of a ranged build.
 
+### Morphs Between Slides
+
+Give an element the same `data-morph` name on two slides. On navigation, the
+new element starts at the previous element's on-screen rectangle before it
+moves and resizes into place.
+
+```html
+<!-- One slide -->
+<svg viewBox="0 0 600 300">
+  <rect data-morph="build" x="260" y="130" width="168" height="104"/>
+</svg>
+
+<!-- The next slide uses a different viewBox -->
+<svg viewBox="0 0 300 360">
+  <rect data-morph="build" x="0" y="170" width="150" height="90"/>
+</svg>
+```
+
+- Morphs work on HTML boxes and inline SVG graphics in the deck and embed
+  views. They follow navigation in both directions, including remote moves.
+- A name uses the first matching element on each slide. Morphs skip elements
+  hidden by a build step. When there is no visible match, the new element
+  appears in place.
+- Set `--presso-morph-duration` (default `600ms`) and `--presso-morph-easing`
+  on the deck or slide to change timing. Reduced motion and initial loads
+  show the destination immediately.
+- Colour, opacity and text switch at the cut. Text can stretch while a box
+  changes shape. Separate text and box targets help when that matters.
+- Keep the target free of other entry animations. Use transformable HTML
+  boxes with a two-dimensional `transform` inside the standard slide scale.
+  SVG targets can be shapes or groups inside a viewport. Straight lines can
+  morph when both lines have a zero size on the same axis.
+
+This slide overrides the timing inherited from the theme.
+
+```yaml
+vars:
+  presso-morph-duration: 450ms
+  presso-morph-easing: ease-in-out
+```
+
 ### Charts And SVG
 
 For SVG or chart-heavy slides:

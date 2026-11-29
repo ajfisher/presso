@@ -671,6 +671,153 @@ Second paragraph.
     }
   }, 30000);
 
+  it('morphs HTML and transformed SVG between layouts from local and remote navigation', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-slide-morphs-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'theme.css'), `
+:root { --presso-morph-duration: 1400ms; }
+body[data-current-slide="1"] .presso-slide.is-active [data-morph="html"] { margin-left: 160px; }
+`);
+    await fs.writeFile(path.join(deck, 'slides/001-first.md'), `---
+layout: statement
+---
+# First
+
+<svg width="420" height="210" viewBox="-20 30 200 100" style="justify-self:start">
+  <g data-morph="group" transform="translate(12 4)">
+    <rect data-morph="shape" x="11" y="42" width="34" height="22" transform="rotate(12 28 53)"/>
+    <line data-morph="rule" x1="14" y1="90" x2="68" y2="90" stroke="black"/>
+  </g>
+</svg>
+
+<div data-morph="html" style="width:140px;height:50px;transform:rotate(10deg);transform-origin:75% 25%">First card</div>
+<div data-morph="pending" style="width:100px;height:30px">Visible on first slide</div>
+`);
+    await fs.writeFile(path.join(deck, 'slides/002-second.md'), `---
+layout: demo
+vars:
+  presso-morph-duration: 2s
+  presso-morph-easing: linear
+---
+# Second
+
+<svg width="340" height="240" viewBox="100 -20 160 120" style="justify-self:start;margin-left:540px">
+  <g data-morph="group" transform="scale(1.1 .9)">
+    <rect data-morph="shape" x="120" y="12" width="53" height="38" transform="translate(-5 3) rotate(17 146 31)"/>
+    <line data-morph="rule" x1="104" y1="76" x2="212" y2="76" stroke="black"/>
+  </g>
+</svg>
+
+<div data-morph="html" style="width:220px;height:65px;transform:rotate(-15deg)">Second card</div>
+<div id="duplicate" data-morph="html" style="width:100px;height:30px">Duplicate</div>
+<div id="pending" data-morph="pending" data-build-item data-build-step="1" style="width:100px;height:30px">Pending</div>
+`);
+    const devServer = await startDevServer(deck);
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ viewport: { width: 1000, height: 630 }, reducedMotion: 'no-preference' });
+      await page.goto(devServer.origin, { waitUntil: 'domcontentloaded' });
+      await expectSlideNavigation(page, 0, 'start');
+      const active = page.locator('.presso-slide.is-active');
+      const names = ['group', 'shape', 'rule', 'html'];
+      const measure = () => active.evaluate((slide, names) => names.map((name) => (
+        slide.querySelector(`[data-morph="${name}"]`)!.getBoundingClientRect().toJSON()
+      )), names);
+      const readMorph = () => active.evaluate((slide, names) => {
+        const targets = names.map((name) => {
+          const element = slide.querySelector(`[data-morph="${name}"]`)!;
+          const animation = element.getAnimations().find(({ effect }) => (effect as KeyframeEffect | null)?.target === element);
+          if (!animation) throw new Error(`Missing animation for ${name}`);
+          animation.pause();
+          animation.currentTime = 0;
+          return { name, element, animation };
+        });
+        const starts = targets.map(({ name, element, animation }) => {
+          const start = element.getBoundingClientRect().toJSON();
+          const { duration, easing } = (animation.effect as KeyframeEffect).getTiming();
+          const viewport = (element as SVGGraphicsElement).ownerSVGElement?.getBoundingClientRect();
+          const outsideViewport = viewport !== undefined && (start.right < viewport.left || start.left > viewport.right);
+          const hitTest = document.elementsFromPoint(start.left + start.width / 2, start.top + start.height / 2).includes(element);
+          return { name, start, duration, easing, outsideViewport, hitTest };
+        });
+        for (const { animation } of targets) animation.finish();
+        return starts.map((frame, index) => ({ ...frame, end: targets[index]!.element.getBoundingClientRect().toJSON() }));
+      }, names);
+      const expectSameFrame = (actual: DOMRect, expected: DOMRect) => {
+        for (const edge of ['left', 'top', 'width', 'height'] as const) {
+          expect(Math.abs(actual[edge] - expected[edge]), edge).toBeLessThan(1);
+        }
+      };
+      const first = await measure();
+      expect(await active.evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+
+      await page.keyboard.press('ArrowRight');
+      await expectSlideNavigation(page, 1, 'forward');
+      const forward = await readMorph();
+      for (const [index, { start, end, duration, easing }] of forward.entries()) {
+        expectSameFrame(start, first[index]);
+        expect(Math.abs(start.left - end.left)).toBeGreaterThan(5);
+        expect(duration).toBe(2000);
+        expect(easing).toBe('linear');
+      }
+      expect(forward.find(({ name }) => name === 'shape')).toMatchObject({ outsideViewport: true, hitTest: true });
+      expect(await active.locator('#duplicate').evaluate((item) => item.getAnimations().length)).toBe(0);
+      expect(await active.locator('#pending').evaluate((item) => item.getAnimations().length)).toBe(0);
+      await expectServerState(devServer.origin, 1);
+
+      const embed = await browser.newPage({ reducedMotion: 'no-preference' });
+      await embed.goto(`${devServer.origin}/embed`, { waitUntil: 'domcontentloaded' });
+      await expectSlideNavigation(embed, 1, 'start');
+      const embedded = embed.locator('.presso-slide.is-active');
+      expect(await embedded.evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+
+      const control = await browser.newPage();
+      await control.goto(`${devServer.origin}/control`, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(control, 1);
+      await control.locator('button[data-action="prev"]').click();
+      await expectSlideNavigation(page, 0, 'back');
+      const back = await readMorph();
+      for (const [index, { start, end, duration }] of back.entries()) {
+        expectSameFrame(start, forward[index]!.end);
+        expectSameFrame(end, first[index]);
+        expect(duration).toBe(1400);
+      }
+
+      await expectSlideNavigation(embed, 0, 'back');
+      await embed.emulateMedia({ reducedMotion: 'reduce' });
+      await embed.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      await embed.keyboard.press('ArrowRight');
+      await expectSlideNavigation(embed, 1, 'forward');
+      expect(await embedded.evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+      await embed.emulateMedia({ reducedMotion: 'no-preference' });
+      await embed.locator('body[data-motion="on"]').waitFor({ state: 'attached' });
+      await embed.keyboard.press('ArrowLeft');
+      await expectSlideNavigation(embed, 0, 'back');
+      expect(await embedded.locator('[data-morph="shape"]').evaluate((item) => item.getAnimations().length)).toBe(1);
+      await embed.emulateMedia({ reducedMotion: 'reduce' });
+      await embed.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      expect(await embedded.evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+
+      const presenter = await browser.newPage();
+      await presenter.goto(`${devServer.origin}/presenter`, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(presenter, 0);
+      await presenter.locator('button[data-action="next"]').click();
+      await expectSlideNavigation(page, 1, 'forward');
+      expect(await active.locator('[data-morph="shape"]').evaluate((item) => item.getAnimations().length)).toBe(1);
+      await expectCurrentSlide(presenter, 1);
+      expect(await presenter.locator('.presso-slide.is-active').evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await devServer.close();
+      }
+    }
+  }, 30000);
+
   it('syncs controller state with the deck and presenter over the dev server', async () => {
     const devServer = await startDevServer();
     const playwright = await import('playwright');

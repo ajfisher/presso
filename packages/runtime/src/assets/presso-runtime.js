@@ -6,6 +6,7 @@
   const buildStepProperty = '--presso-build-step';
   const authoredBuildStepStyles = new WeakMap();
   const authoredBuildStates = new WeakMap();
+  const morphAnimations = new Set();
   applySlideAssetVars();
   const slideMetadata = Array.isArray(config.slides) ? config.slides : [];
   const slideCount = Math.max(slides.length, slideMetadata.length);
@@ -14,6 +15,7 @@
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   function updateMotion() {
     document.body.dataset.motion = (mode === 'deck' || mode === 'embed') && !reducedMotion.matches ? 'on' : 'off';
+    if (document.body.dataset.motion !== 'on') cancelMorphs();
   }
   updateMotion();
   reducedMotion.addEventListener('change', updateMotion);
@@ -102,11 +104,17 @@
       nav = requestedNav === 'jump' || Math.abs(delta) > 1 ? 'jump' : (delta > 0 ? 'forward' : 'back');
     }
     buildStep = clampBuildStep(nextBuildStep, index);
+    const morphFrom = delta !== 0 && nav !== 'start' && document.body.dataset.motion === 'on' &&
+      typeof Element.prototype.animate === 'function' && typeof DOMMatrix === 'function'
+      ? new Map(Array.from(morphTargets(slides[previousIndex]), ({ name, rect }) => [name, rect]))
+      : undefined;
     renderActiveSlide();
+    if (delta !== 0) cancelMorphs();
     document.body.dataset.currentSlide = String(index);
     document.body.dataset.currentBuildStep = String(buildStep);
     if (progress && slideCount) progress.style.width = String(progressPercent(index)) + '%';
     if (canDirectFullscreen && slides.length) history.replaceState(null, '', stateHash(index, buildStep));
+    if (morphFrom?.size) playMorph(morphFrom, slides[index]);
     updateStateViews(source === 'init' || previousIndex !== index);
     localStorage.setItem('presso:index', String(index));
     localStorage.setItem('presso:buildStep', String(buildStep));
@@ -688,6 +696,128 @@
       delete item.dataset.buildVisible;
       item.removeAttribute('aria-hidden');
     });
+  }
+
+  function* morphTargets(slide) {
+    const names = new Set();
+    for (const element of slide?.querySelectorAll(':scope > .presso-slide-body [data-morph]') ?? []) {
+      const name = element.getAttribute('data-morph');
+      if (!name || names.has(name)) continue;
+      names.add(name);
+      if (element.closest('[data-build-visible="false"]') || getComputedStyle(element).visibility !== 'visible') continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) yield { element, name, rect };
+    }
+  }
+
+  function cancelMorphs() {
+    for (const animation of morphAnimations) animation.cancel();
+    morphAnimations.clear();
+  }
+
+  function playMorph(from, slide) {
+    if (!slide) return;
+    const style = getComputedStyle(slide);
+    const duration = morphDuration(style.getPropertyValue('--presso-morph-duration'));
+    if (duration === 0) return;
+    const easing = style.getPropertyValue('--presso-morph-easing').trim() || 'cubic-bezier(0.6, 0, 0.2, 1)';
+    const targets = new Map();
+    for (const { element, name, rect } of morphTargets(slide)) {
+      const previous = from.get(name);
+      if (!previous) continue;
+      if ((rect.width === 0) !== (previous.width === 0) || (rect.height === 0) !== (previous.height === 0)) continue;
+      // Invert the screen-space change so the incoming element starts at the outgoing rectangle.
+      const screen = new DOMMatrix()
+        .translate(previous.left, previous.top)
+        .scale(rect.width ? previous.width / rect.width : 1, rect.height ? previous.height / rect.height : 1)
+        .translate(-rect.left, -rect.top);
+      let ancestor = element.parentElement;
+      while (ancestor && !targets.has(ancestor)) ancestor = ancestor.parentElement;
+      // A matched ancestor will already apply its own screen-space change to this target.
+      const localScreen = ancestor ? targets.get(ancestor).screen.inverse().multiply(screen) : screen;
+      try {
+        const frames = morphFrames(element, localScreen, rect, slide);
+        if (frames) targets.set(element, { frames, screen });
+      } catch {
+        // A target with an unsupported transform can appear in its own place.
+      }
+    }
+
+    const viewports = new Set();
+    for (const [element, { frames }] of targets) {
+      try {
+        trackMorph(element.animate(frames, { duration, easing }));
+        for (let viewport = element.ownerSVGElement; viewport && !viewports.has(viewport); viewport = viewport.ownerSVGElement) {
+          viewports.add(viewport);
+          if (getComputedStyle(viewport).overflow === 'visible') continue;
+          // Let shapes paint outside the destination viewport while they cross the slide.
+          const visible = { overflowX: 'visible', overflowY: 'visible' };
+          trackMorph(viewport.animate([visible, visible], { duration }));
+        }
+      } catch {
+        // The unanimated destination remains usable if the browser cannot start the effect.
+      }
+    }
+  }
+
+  function trackMorph(animation) {
+    morphAnimations.add(animation);
+    const clear = () => morphAnimations.delete(animation);
+    animation.addEventListener('finish', clear, { once: true });
+    animation.addEventListener('cancel', clear, { once: true });
+  }
+
+  function morphFrames(element, screen, rect, slide) {
+    if (element instanceof SVGGraphicsElement && !(element instanceof SVGSVGElement)) {
+      const parent = element.parentElement;
+      if (!(parent instanceof SVGGraphicsElement)) return;
+      const parentMatrix = svgScreenMatrix(parent);
+      const ownMatrix = svgScreenMatrix(element);
+      if (!parentMatrix || !ownMatrix) return;
+      const inverse = parentMatrix.inverse();
+      const box = element.getBBox();
+      const origin = new DOMMatrix().translate(box.x, box.y);
+      const local = origin.inverse().multiply(inverse);
+      const own = ownMatrix.multiply(origin);
+      return morphKeyframes(local.multiply(screen).multiply(own), local.multiply(own), 'fill-box');
+    }
+
+    if (element instanceof SVGSVGElement && element.ownerSVGElement) return;
+    const scale = slide.getBoundingClientRect().width / slide.offsetWidth || 1;
+    const style = getComputedStyle(element);
+    if ([style.translate, style.rotate, style.scale].some((value) => value && value !== 'none')) return;
+    const transform = new DOMMatrix(style.transform === 'none' ? undefined : style.transform);
+    const [x, y] = style.transformOrigin.split(' ').map(Number.parseFloat);
+    const natural = new DOMMatrix().translate(x, y).multiply(transform).translate(-x, -y);
+    if (!natural.is2D) return;
+    const width = element.offsetWidth ?? Number.parseFloat(style.width);
+    const height = element.offsetHeight ?? Number.parseFloat(style.height);
+    // Locate the untransformed origin by undoing the offset of the transformed bounding box.
+    const left = natural.e + Math.min(0, natural.a * width) + Math.min(0, natural.c * height);
+    const top = natural.f + Math.min(0, natural.b * width) + Math.min(0, natural.d * height);
+    const origin = new DOMMatrix().translate(rect.left - left * scale, rect.top - top * scale).scale(scale);
+    const start = origin.inverse().multiply(screen).multiply(origin).multiply(natural);
+    return morphKeyframes(start, natural, 'border-box');
+  }
+
+  function svgScreenMatrix(element) {
+    const m = element.getScreenCTM();
+    return m ? new DOMMatrix([m.a, m.b, m.c, m.d, m.e, m.f]) : undefined;
+  }
+
+  function morphKeyframes(start, end, transformBox) {
+    if (![start, end].every((matrix) => [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].every(Number.isFinite))) return;
+    return [start, end].map(({ a, b, c, d, e, f }) => ({
+      transformBox,
+      transformOrigin: '0 0',
+      transform: `matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`
+    }));
+  }
+
+  function morphDuration(value) {
+    const match = /^(\d*\.?\d+)(ms|s)$/i.exec(value.trim());
+    const milliseconds = match ? Number(match[1]) * (match[2].toLowerCase() === 's' ? 1000 : 1) : NaN;
+    return Number.isFinite(milliseconds) ? milliseconds : 600;
   }
 
   function updateStateViews(resetSlide = true) {
