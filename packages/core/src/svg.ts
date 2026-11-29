@@ -92,6 +92,7 @@ interface PartScope {
   timing?: PartTiming;
   earliest: number;
   latest: number;
+  referenceOnly?: boolean;
 }
 
 function selectParts(svg: SvgElement, attrs: Record<string, string>): number {
@@ -107,12 +108,13 @@ function selectParts(svg: SvgElement, attrs: Record<string, string>): number {
 
   const available = new Set<string>();
   const scopes = new Map<SvgElement, PartScope>();
-  const required = referencedDefinitions(svg, timings);
+  const { required, hiddenTargets } = referencedResources(svg, timings);
   projectParts(svg, true, timings, available, scopes, required, true);
   const unknown = [...timings.keys()].filter((name) => !available.has(name));
   if (unknown.length) {
     throw new Error(`Unknown SVG ${unknown.length === 1 ? 'part' : 'parts'} ${unknown.map((name) => JSON.stringify(name)).join(', ')}. Available parts: ${[...available].join(', ') || '(none)'}.`);
   }
+  hideReferenceTargets(hiddenTargets, scopes);
   applyPartTiming(svg, scopes);
   let highestStep = 0;
   for (const { step, until } of timings.values()) highestStep = Math.max(highestStep, step, until ?? 0);
@@ -176,56 +178,95 @@ function projectParts(
 
 const DEFINITION_TAGS = new Set(['defs', 'symbol', 'linearGradient', 'radialGradient', 'pattern', 'clipPath', 'mask', 'filter', 'marker']);
 
-function referencedDefinitions(svg: SvgElement, timings: Map<string, PartTiming>): Set<SvgElement> {
-  const definitions = new Map<string, SvgElement>();
+function referencedResources(svg: SvgElement, timings: Map<string, PartTiming>): {
+  required: Set<SvgElement>; hiddenTargets: Set<SvgElement>;
+} {
+  const targets = new Map<string, { node: SvgElement; definition: boolean }>();
+  const required = new Set<SvgElement>();
+  const pending: SvgElement[] = [];
+  function include(node: SvgElement): void {
+    if (required.has(node)) return;
+    required.add(node);
+    pending.push(node);
+  }
   function index(node: SvgElement, withinDefinition = false): void {
-    const resource = withinDefinition || (node.namespaceURI === html.NS.SVG && DEFINITION_TAGS.has(node.tagName));
+    const definition = withinDefinition || (node.namespaceURI === html.NS.SVG && DEFINITION_TAGS.has(node.tagName));
     const id = svgAttribute(node, 'id');
-    if (resource && id) definitions.set(id, node);
+    if (id && node.namespaceURI === html.NS.SVG) targets.set(id, { node, definition });
+    // An unlabelled stylesheet can apply to any retained artwork in the drawing.
+    if (node.tagName === 'style' && !svgAttribute(node, 'data-part')?.trim()) include(node);
     for (const child of node.childNodes) {
-      if (defaultTreeAdapter.isElementNode(child)) index(child, resource);
+      if (defaultTreeAdapter.isElementNode(child)) index(child, definition);
     }
   }
   index(svg);
-  const required = new Set<SvgElement>();
-  if (!definitions.size) return required;
+  const hiddenTargets = new Set<SvgElement>();
+  if (!targets.size) return { required, hiddenTargets };
+  const projected = new Set<SvgElement>();
 
-  const pending: SvgElement[] = [];
   function addReference(url: string): void {
     if (!url.startsWith('#')) return;
-    const definition = definitions.get(url.slice(1));
-    if (!definition || required.has(definition)) return;
-    required.add(definition);
-    pending.push(definition);
+    const target = targets.get(url.slice(1));
+    if (!target || (!target.definition && projected.has(target.node))) return;
+    include(target.node);
+    if (!target.definition) hiddenTargets.add(target.node);
   }
 
-  function collect(node: SvgElement, inherited: boolean, root = false): boolean {
+  function collect(node: SvgElement, inherited: boolean, root = false, baseline = false): boolean {
     const name = root ? undefined : svgAttribute(node, 'data-part')?.trim();
     const included = name ? timings.has(name) : inherited;
     let retained = included;
     for (const child of node.childNodes) {
-      if (defaultTreeAdapter.isElementNode(child) && collect(child, included)) retained = true;
+      if (defaultTreeAdapter.isElementNode(child) && collect(child, included, false, baseline)) retained = true;
     }
     if (!retained) return false;
+    if (baseline) projected.add(node);
     for (const { name: attr, value } of node.attrs) {
       if (attr === 'href' || attr === 'src') addReference(value);
-      if (CSS_ATTRIBUTES.has(attr)) for (const { href } of cssUrlTokens(value)) addReference(href);
+      if (!CSS_ATTRIBUTES.has(attr)) continue;
+      for (const { href } of cssUrlTokens(value)) addReference(href);
     }
     if (node.tagName === 'style') {
       for (const child of node.childNodes) {
-        if (defaultTreeAdapter.isTextNode(child)) for (const { href } of cssUrlTokens(child.value)) addReference(href);
+        if (!defaultTreeAdapter.isTextNode(child)) continue;
+        for (const { href } of cssUrlTokens(child.value)) addReference(href);
       }
     }
     return true;
   }
 
-  collect(svg, true, true);
-  for (const definition of pending) collect(definition, true, true);
-  return required;
+  collect(svg, true, true, true);
+  for (const node of projected) {
+    if (hiddenTargets.delete(node)) required.delete(node);
+  }
+  for (const resource of pending) {
+    if (required.has(resource)) collect(resource, true, true);
+  }
+  return { required, hiddenTargets };
+}
+
+function hideReferenceTargets(targets: Set<SvgElement>, scopes: Map<SvgElement, PartScope>): void {
+  for (const node of targets) {
+    const parent = node.parentNode;
+    if (!parent) continue;
+    let ancestor: DefaultTreeAdapterTypes.ParentNode | null = parent;
+    while (ancestor && defaultTreeAdapter.isElementNode(ancestor)) {
+      if (targets.has(ancestor)) break;
+      ancestor = ancestor.parentNode;
+    }
+    if (ancestor && defaultTreeAdapter.isElementNode(ancestor)) continue;
+
+    const defs = defaultTreeAdapter.createElement('defs', html.NS.SVG, []);
+    defaultTreeAdapter.insertBefore(parent, defs, node);
+    defaultTreeAdapter.detachNode(node);
+    defaultTreeAdapter.appendChild(defs, node);
+    scopes.set(defs, { earliest: Infinity, latest: -Infinity, referenceOnly: true });
+  }
 }
 
 function applyPartTiming(node: SvgElement, scopes: Map<SvgElement, PartScope>, inherited?: PartTiming): void {
   const scope = scopes.get(node)!;
+  if (scope.referenceOnly) return;
   const timing = scope.timing ?? inherited;
   const split = timing && (scope.earliest < timing.step || scope.latest > (timing.until ?? Infinity));
   if (timing && !split) setPartBuild(node, timing);

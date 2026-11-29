@@ -164,8 +164,36 @@ Explanation.
     expect(bodyHtml).toContain(`#${id('crop')}`);
     expect(bodyHtml).toContain('transform="translate(10 0)"');
     expect(bodyHtml).toContain('data-part="inner"');
+    expect(bodyHtml).toContain('<style>.ink { stroke: rgb(213 56 25); }</style>');
     expect(bodyHtml).not.toContain('data-part="outer"');
     expect(bodyHtml).not.toContain('unselected-artwork');
+    expect(bodyHtml).not.toContain('data-svg-id="source"');
+  });
+
+  it('keeps an omitted local use target as nonpainting artwork', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/nested-resources.svg" show="copy"}', { loadSvg });
+    const svg = parseFragment(bodyHtml).childNodes.find(defaultTreeAdapter.isElementNode)!;
+    const wrapper = svg.childNodes.filter(defaultTreeAdapter.isElementNode).find(({ tagName }) => tagName === 'g')!;
+    const children = wrapper.childNodes.filter(defaultTreeAdapter.isElementNode);
+    const source = children.filter(({ tagName }) => tagName === 'defs')
+      .flatMap((defs) => defs.childNodes.filter(defaultTreeAdapter.isElementNode))
+      .find(({ attrs }) => attrs.some(({ name, value }) => name === 'data-svg-id' && value === 'source'));
+    const use = children.find(({ tagName }) => tagName === 'use');
+    expect(source).toBeDefined();
+    expect(children.some(({ tagName }) => tagName === 'rect')).toBe(false);
+    expect(use?.attrs.find(({ name }) => name === 'href')?.value).toBe('#' + source?.attrs.find(({ name }) => name === 'id')?.value);
+    expect(bodyHtml).toContain('data-svg-id="shade"');
+    expect(bodyHtml).not.toContain('unselected-artwork');
+  });
+
+  it('keeps a referenced structural group projected to its selected children', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/nested-resources.svg" show="inner frame-copy"}', { loadSvg });
+    expect(bodyHtml).toContain('data-svg-id="frame"');
+    expect(bodyHtml).toContain('data-part="frame-copy"');
+    expect(bodyHtml).not.toContain('unselected-artwork');
+    expect(bodyHtml).not.toContain('data-svg-id="source"');
   });
 
   it('reports unknown parts, known names and conflicting declarations with the slide and path', () => {
