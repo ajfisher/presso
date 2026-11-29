@@ -117,8 +117,10 @@
       const rect = body.getBoundingClientRect();
       const left = rect.left + body.clientLeft * scaleX;
       const right = left + body.clientWidth * scaleX;
-      const bottom = rect.top + (body.clientTop + body.clientHeight) * scaleY;
-      let bounds = { left, right, bottom, top: rect.top };
+      const top = rect.top + body.clientTop * scaleY;
+      const bottom = top + body.clientHeight * scaleY;
+      const viewport = { left, right, bottom, top };
+      let bounds = viewport;
       const range = document.createRange();
       for (const entry of [{ element: body, childClip: unbounded }, ...entries]) {
         bounds = union(bounds, entry.rect);
@@ -131,7 +133,7 @@
       }
       // Keep the actual positions of visible boxes and use native scroll bounds for generated content and margins.
       const overflow = getComputedStyle(body).direction === 'rtl' ? left - bounds.left : bounds.right - right;
-      const withoutExcluded = scrollWithoutExcluded(body, excluded);
+      const withoutExcluded = scrollWithoutExcluded(body, excluded, viewport);
       visibleWidth = Math.min(width, Math.max(overflow / scaleX, withoutExcluded.width));
       visibleHeight = Math.min(height, Math.max((bounds.bottom - bottom) / scaleY, withoutExcluded.height));
     }
@@ -143,13 +145,27 @@
     return { width: body.scrollWidth - body.clientWidth, height: body.scrollHeight - body.clientHeight };
   }
 
-  function scrollWithoutExcluded(body, excluded) {
-    const styles = excluded.filter((element) => element.style).map((element) => [element, element.getAttribute('style')]);
+  function scrollWithoutExcluded(body, excluded, viewport) {
+    const styles = excluded.filter((element) => element.style).map((element) => {
+      const style = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      // A placeholder that fits the body still positions visible siblings and pseudo-elements.
+      const keepSpace = !['absolute', 'fixed'].includes(style.position) && style.display !== 'contents' &&
+        box.left >= viewport.left && box.right <= viewport.right && box.top >= viewport.top && box.bottom <= viewport.bottom;
+      return { element, style: element.getAttribute('style'), keepSpace };
+    });
     try {
-      for (const [element] of styles) element.style.setProperty('display', 'none', 'important');
+      for (const { element, keepSpace } of styles) {
+        if (keepSpace) {
+          element.style.setProperty('overflow', 'clip', 'important');
+          element.style.setProperty('overflow-clip-margin', '0px', 'important');
+        } else {
+          element.style.setProperty('display', 'none', 'important');
+        }
+      }
       return scrollOverflow(body);
     } finally {
-      for (const [element, style] of styles) {
+      for (const { element, style } of styles) {
         if (style === null) element.removeAttribute('style');
         else element.setAttribute('style', style);
       }

@@ -19,3 +19,17 @@
   from { transform: translateX(40px); }
   to { transform: translateX(0); }
 }
+
+[data-slide-id="flow"] > .presso-slide-body {
+  display: block;
+  height: 100px;
+  padding: 0;
+  overflow: auto;
+}
+
+[data-slide-id="flow"] > .presso-slide-body::after {
+  content: "";
+  background: #2d2d2d;
+  display: block;
+  height: 40px;
+}
