@@ -809,6 +809,10 @@
     if (![start, end].every((matrix) => [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].every(Number.isFinite))) return;
     return [start, end].map(({ a, b, c, d, e, f }) => ({
       transformBox,
+      // The SVG screen matrix already includes the individual CSS transforms.
+      translate: 'none',
+      rotate: 'none',
+      scale: 'none',
       transformOrigin: '0 0',
       transform: `matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`
     }));

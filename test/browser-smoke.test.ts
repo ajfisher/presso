@@ -685,7 +685,7 @@ layout: statement
 # First
 
 <svg width="420" height="210" viewBox="-20 30 200 100" style="justify-self:start">
-  <g data-morph="group" transform="translate(12 4)">
+  <g data-morph="group" transform="translate(12 4)" style="translate:18px 0">
     <rect data-morph="shape" x="11" y="42" width="34" height="22" transform="rotate(12 28 53)"/>
     <line data-morph="rule" x1="14" y1="90" x2="68" y2="90" stroke="black"/>
   </g>
@@ -704,7 +704,7 @@ vars:
 
 <svg width="340" height="240" viewBox="100 -20 160 120" style="justify-self:start;margin-left:540px">
   <g data-morph="group" transform="scale(1.1 .9)">
-    <rect data-morph="shape" x="120" y="12" width="53" height="38" transform="translate(-5 3) rotate(17 146 31)"/>
+    <rect data-morph="shape" x="120" y="12" width="53" height="38" transform="translate(-5 3) rotate(17 146 31)" style="translate:12px 5px;rotate:6deg;scale:1.1"/>
     <line data-morph="rule" x1="104" y1="76" x2="212" y2="76" stroke="black"/>
   </g>
 </svg>
@@ -743,8 +743,12 @@ vars:
           const hitTest = document.elementsFromPoint(start.left + start.width / 2, start.top + start.height / 2).includes(element);
           return { name, start, duration, easing, outsideViewport, hitTest };
         });
+        for (const { animation } of targets) animation.currentTime = Number(animation.effect?.getTiming().duration) - 0.01;
+        const nearEnds = targets.map(({ element }) => element.getBoundingClientRect().toJSON());
         for (const { animation } of targets) animation.finish();
-        return starts.map((frame, index) => ({ ...frame, end: targets[index]!.element.getBoundingClientRect().toJSON() }));
+        return starts.map((frame, index) => ({
+          ...frame, nearEnd: nearEnds[index], end: targets[index]!.element.getBoundingClientRect().toJSON()
+        }));
       }, names);
       const expectSameFrame = (actual: DOMRect, expected: DOMRect) => {
         for (const edge of ['left', 'top', 'width', 'height'] as const) {
@@ -757,8 +761,9 @@ vars:
       await page.keyboard.press('ArrowRight');
       await expectSlideNavigation(page, 1, 'forward');
       const forward = await readMorph();
-      for (const [index, { start, end, duration, easing }] of forward.entries()) {
+      for (const [index, { start, nearEnd, end, duration, easing }] of forward.entries()) {
         expectSameFrame(start, first[index]);
+        expectSameFrame(nearEnd, end);
         expect(Math.abs(start.left - end.left)).toBeGreaterThan(5);
         expect(duration).toBe(2000);
         expect(easing).toBe('linear');
