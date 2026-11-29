@@ -689,6 +689,9 @@ layout: statement
     <rect data-morph="shape" x="11" y="42" width="34" height="22" transform="rotate(12 28 53)"/>
     <line data-morph="rule" x1="14" y1="90" x2="68" y2="90" stroke="black"/>
   </g>
+  <g data-morph="build-group">
+    <rect class="morph-paint" x="20" y="106" width="40" height="14"/>
+  </g>
 </svg>
 
 <div data-morph="html" style="width:140px;height:50px;transform:rotate(10deg);transform-origin:75% 25%">First card</div>
@@ -707,6 +710,12 @@ vars:
     <rect data-morph="shape" x="120" y="12" width="53" height="38" transform="translate(-5 3) rotate(17 146 31)" style="translate:12px 5px;rotate:6deg;scale:1.1"/>
     <line data-morph="rule" x1="104" y1="76" x2="212" y2="76" stroke="black"/>
   </g>
+  <g data-morph="build-group">
+    <g>
+      <rect class="morph-paint" x="116" y="80" width="40" height="14"/>
+      <rect data-build-item data-build-step="1" x="228" y="80" width="25" height="14"/>
+    </g>
+  </g>
 </svg>
 
 <div data-morph="html" style="width:220px;height:65px;transform:rotate(-15deg)">Second card</div>
@@ -722,10 +731,11 @@ vars:
       await page.goto(devServer.origin, { waitUntil: 'domcontentloaded' });
       await expectSlideNavigation(page, 0, 'start');
       const active = page.locator('.presso-slide.is-active');
-      const names = ['group', 'shape', 'rule', 'html'];
-      const measure = () => active.evaluate((slide, names) => names.map((name) => (
-        slide.querySelector(`[data-morph="${name}"]`)!.getBoundingClientRect().toJSON()
-      )), names);
+      const names = ['group', 'shape', 'rule', 'html', 'build-group'];
+      const measure = () => active.evaluate((slide, names) => names.map((name) => {
+        const element = slide.querySelector(`[data-morph="${name}"]`)!;
+        return (element.querySelector('.morph-paint') ?? element).getBoundingClientRect().toJSON();
+      }), names);
       const readMorph = () => active.evaluate((slide, names) => {
         const targets = names.map((name) => {
           const element = slide.querySelector(`[data-morph="${name}"]`)!;
@@ -733,10 +743,10 @@ vars:
           if (!animation) throw new Error(`Missing animation for ${name}`);
           animation.pause();
           animation.currentTime = 0;
-          return { name, element, animation };
+          return { name, element, paint: element.querySelector('.morph-paint') ?? element, animation };
         });
-        const starts = targets.map(({ name, element, animation }) => {
-          const start = element.getBoundingClientRect().toJSON();
+        const starts = targets.map(({ name, element, paint, animation }) => {
+          const start = paint.getBoundingClientRect().toJSON();
           const { duration, easing } = (animation.effect as KeyframeEffect).getTiming();
           const viewport = (element as SVGGraphicsElement).ownerSVGElement?.getBoundingClientRect();
           const outsideViewport = viewport !== undefined && (start.right < viewport.left || start.left > viewport.right);
@@ -744,10 +754,10 @@ vars:
           return { name, start, duration, easing, outsideViewport, hitTest };
         });
         for (const { animation } of targets) animation.currentTime = Number(animation.effect?.getTiming().duration) - 0.01;
-        const nearEnds = targets.map(({ element }) => element.getBoundingClientRect().toJSON());
+        const nearEnds = targets.map(({ paint }) => paint.getBoundingClientRect().toJSON());
         for (const { animation } of targets) animation.finish();
         return starts.map((frame, index) => ({
-          ...frame, nearEnd: nearEnds[index], end: targets[index]!.element.getBoundingClientRect().toJSON()
+          ...frame, nearEnd: nearEnds[index], end: targets[index]!.paint.getBoundingClientRect().toJSON()
         }));
       }, names);
       const expectSameFrame = (actual: DOMRect, expected: DOMRect) => {

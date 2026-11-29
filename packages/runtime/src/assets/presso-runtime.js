@@ -705,9 +705,39 @@
       if (!name || names.has(name)) continue;
       names.add(name);
       if (element.closest('[data-build-visible="false"]') || getComputedStyle(element).visibility !== 'visible') continue;
-      const rect = element.getBoundingClientRect();
-      if (rect.width > 0 || rect.height > 0) yield { element, name, rect };
+      const rect = isSvgMorphGroup(element) && element.querySelector('[data-build-item]')
+        ? visibleSvgGroupBounds(element)
+        : element.getBoundingClientRect();
+      if (rect && (rect.width > 0 || rect.height > 0)) yield { element, name, rect };
     }
+  }
+
+  function isSvgMorphGroup(element) {
+    return element instanceof SVGGraphicsElement && ['g', 'a', 'switch'].includes(element.localName);
+  }
+
+  function visibleSvgGroupBounds(group) {
+    // The native group box includes graphics that still reserve space while a build hides them.
+    let bounds;
+    for (const child of group.children) {
+      if (!(child instanceof SVGGraphicsElement) || child.localName === 'defs' || child.matches('[data-build-visible="false"]')) continue;
+      const style = getComputedStyle(child);
+      if (style.display === 'none' || Number(style.opacity) === 0) continue;
+      const rect = isSvgMorphGroup(child)
+        ? visibleSvgGroupBounds(child)
+        : style.visibility === 'visible' ? child.getBoundingClientRect() : undefined;
+      if (!rect || (!rect.width && !rect.height)) continue;
+      if (!bounds) {
+        bounds = rect;
+        continue;
+      }
+      const left = Math.min(bounds.left, rect.left);
+      const top = Math.min(bounds.top, rect.top);
+      const width = Math.max(bounds.right, rect.right) - left;
+      const height = Math.max(bounds.bottom, rect.bottom) - top;
+      bounds = new DOMRect(left, top, width, height);
+    }
+    return bounds;
   }
 
   function cancelMorphs() {
