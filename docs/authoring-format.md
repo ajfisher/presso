@@ -202,6 +202,8 @@ class:
 background:
   image: ./assets/map2.webp
   fit: cover
+vars:
+  stagger: 2s
 time: "6:00"
 ```
 
@@ -246,6 +248,7 @@ pipeline:
 | `class` | String or YAML list | Runtime CSS hooks |
 | `background` | Deck-relative asset path, CSS colour, or object with `image`, `color`, `fit`, `position`, `repeat`, and `overlay` | Runtime rendering, transcript visuals |
 | `backgroundFit` | Legacy shorthand for image background sizing | Runtime background sizing |
+| `vars` | Map of CSS custom property names to strings or numbers | Per-slide theme settings |
 | `time` | `"6:00"` or `"00:06:00"` | Timing interpolation and presenter view |
 | `transcript` | `false` | Transcript export omission |
 | `transcriptVisual` | Asset path, `true`, or `false` | Transcript visual selection |
@@ -253,6 +256,14 @@ pipeline:
 
 Deck-level options such as `notes.public`, `baseUrl`, `deploy`, and
 `featureImage` live in `presso.config.ts`, not slide frontmatter.
+
+In `vars`, use `stagger` or `--stagger` to set `--stagger` on the slide.
+Names start with a letter after the optional `--` and can contain letters,
+digits, underscores, and hyphens. Presso also accepts `--presso-` properties.
+Use valid CSS values. Values containing `;`, `{`, `}`, or `</` produce a
+compile error.
+Relative `url()` paths in `vars` resolve from the deck directory in every
+view. Absolute and fragment URLs keep their original meaning.
 
 Background shorthand treats path-like strings such as `./hero.webp`,
 `assets/hero.webp`, or `hero.webp` as images. Bare CSS identifiers such as
@@ -565,6 +576,14 @@ Raw HTML is supported as a power user path:
 <iframe class="external" src="http://localhost:8002/" style="height: 400px;"></iframe>
 ```
 
+Use `data-build-item` and `data-build-step="2"` together to reveal an HTML or
+inline SVG element at a particular build step. Hand-written steps and
+`:::fragment` steps share the same numbering on a slide, so an element and a
+fragment on the same step appear together.
+Use positive whole numbers within JavaScript's safe integer range. Elements
+with other step values stay visible from step zero. Only slide body elements
+contribute build steps.
+
 Rules:
 
 - Raw HTML is allowed in local and public builds.
@@ -576,30 +595,22 @@ Rules:
 
 ## Timing
 
-Timing markers are keyframes:
+Set `time` to the cumulative target for finishing a slide:
 
 ```yaml
 time: "15:00"
 ```
 
-The runtime interpolates between known times. For example:
+The talk starts at 0:00 before the first slide. Between the start and the first
+marker, and between any two markers, each slide gets a share of the interval
+based on its speaker notes word count plus a floor of 11 words. Slides with no
+notes still get time. Presso rounds the calculated finish times to the nearest
+second and keeps each authored marker exact. A marker earlier than the
+previous marker or 0:00 produces a compile error.
 
-```text
-slide 1:  0:00
-slide 5:  6:00
-slide 10: 15:00
-slide 30: 30:00
-```
-
-Slides between markers inherit interpolated target times. The first
-implementation can distribute time evenly. Later, timing can be weighted by:
-
-- Speaker notes length.
-- Code blocks.
-- Number of bullets.
-- Images or diagrams.
-- Fragments.
-- Explicit pause hints.
+Slides after the last marker use its finish time. With no markers, the deck
+has no timing targets. Rendered slides with a target carry
+`data-target-source="authored"` or `data-target-source="interpolated"`.
 
 ## Deck Config
 

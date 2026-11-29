@@ -143,7 +143,22 @@ If automatic detection is not available, set `PRESSO_CONTROL_URLS` to a comma-se
 
 Use `make tailnet-reset` to clear the temporary Tailscale Serve mapping.
 
-## PDF And Transcript Export
+## Deck Statistics
+
+```bash
+presso stats [deckDir] [--wpm=130] [--min-words=11] [--json]
+```
+
+`presso stats` lists the build steps, speaker notes words, words per advance,
+and finish target for each slide. The totals include estimated speaking time
+at `--wpm`. The average seconds per advance uses `timing.length` from
+`presso.config.ts` when set, or the last slide's finish target. Set the length
+as a clock value such as `"16:00"` or a number of seconds.
+
+Slides with at least two build steps are flagged when their words per advance
+fall below `--min-words`. Use `--json` for the same metrics in scripts.
+
+## PDF, Snapshot, And Transcript Export
 
 `presso pdf` exports slide-sized PDFs from the same print routes used in browser previews.
 
@@ -163,6 +178,25 @@ PDF layouts are:
 - `handout`: shrunken slide and notes on the same page, written to `handout.pdf`.
 
 Compatibility flags `--notes-pages` and `--notes-side` map to `speaker` and `handout`. Use `--out=custom.pdf` with a single layout. Local PDF exports include speaker notes even when `notes.public` is `false`; public static builds still omit private notes.
+
+`presso snapshot` writes one slide-only PNG per slide at its final build step.
+It uses the same browser as PDF export and writes to `snapshots/` in the deck
+directory. `--steps=all` includes step 0 and every build step. Use `--slides`
+with comma-separated ids and zero-based indices or ranges.
+
+```bash
+presso snapshot --steps=all --slides=opening,12-15 --sheet --scale=2
+```
+
+`--sheet` adds an offline `index.html` linking the images. `--scale=2` doubles
+the pixel density at the configured deck size. Set `--out` to choose a different
+folder. A rerun replaces files with matching names.
+
+Snapshots emulate reduced motion by default. Use `--motion` to enable normal
+motion preferences. Both modes wait for finite animations and transitions,
+including delayed reveals, up to `--settle` milliseconds per capture. The
+default ceiling is 10000 ms. Use `--settle=0` for immediate capture. Infinite
+animations can continue during capture.
 
 `presso transcript` writes paste-ready Markdown fragments for publishing talk notes. Profiles are:
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { splitRelativeCssUrls } from './css-urls.js';
 import type { Deck } from '@ajfisher/presso-core';
 import { readRuntimeAsset, renderPage, renderTranscriptMarkdown, type RenderMode } from './index.js';
 
@@ -53,6 +54,16 @@ describe('runtime renderer', () => {
     const html = renderPage(deck, 'deck');
     expect(html).toContain('</section>\n<section');
     expect(html).not.toContain('</section>\\n<section');
+  });
+
+  it('renders the source of each assigned timing target', () => {
+    const timedHtml = renderPage({ ...deck, slides: [
+      { ...deck.slides[0]!, targetTimeSeconds: 37, targetTimeSource: 'interpolated' },
+      { ...deck.slides[1]!, targetTimeSeconds: 60, targetTimeSource: 'authored' }
+    ] }, 'deck');
+    expect(timedHtml).toContain('data-target-time="0:37" data-target-source="interpolated"');
+    expect(timedHtml).toContain('data-target-time="1:00" data-target-source="authored"');
+    expect(renderPage(deck, 'deck')).not.toContain('data-target-source');
   });
 
   it('renders presentation controls and route config', () => {
@@ -124,6 +135,32 @@ describe('runtime renderer', () => {
     expect(html).toContain('src="../_presso/presso-runtime.js"');
     expect(html).toContain('src="../assets/example.svg"');
     expect(html).toContain('srcset="../assets/example.svg 1x, ../assets/example@2x.svg 2x"');
+  });
+
+  it.each<RenderMode>(['deck', 'embed', 'presenter', 'print-slides', 'print-speaker', 'print-handout'])(
+    'renders background and escaped slide vars in a single style attribute in %s', (mode) => {
+      const html = renderPage({
+        ...deck,
+        slides: [{
+          ...deck.slides[0]!,
+          background: { color: '#10131a' },
+          vars: { '--stagger': '900ms', '--label': '"A & B"' }
+        }]
+      }, mode);
+      const sections = html.match(/<section [^>]*data-slide-id="one"[^>]*>/g) ?? [];
+      expect(sections).toHaveLength(mode === 'presenter' ? 2 : 1);
+      for (const section of sections) {
+        expect(section.match(/ style=/g)).toHaveLength(1);
+        expect(section).toContain('style="--presso-bg-color: #10131a; --stagger: 900ms; --label: &quot;A &amp; B&quot;;"');
+      }
+    }
+  );
+
+  it('finds only real relative CSS URL tokens, including escaped and quoted paths', () => {
+    expect(splitRelativeCssUrls(String.raw`image-set(u\72l(./assets/with\ space.svg) 1x, url("./assets/large.svg") 2x)`)).toEqual([
+      'image-set(', { href: './assets/with space.svg' }, ' 1x, ', { href: './assets/large.svg' }, ' 2x)'
+    ]);
+    expect(splitRelativeCssUrls('"url(./caption.svg)" /* url(./example.svg) */ url(https://example.test/asset.svg) url(//example.test/asset.svg) url(/assets/local.svg) url(#marker)')).toBeUndefined();
   });
 
   it('renders structured background hooks without default overlays', () => {

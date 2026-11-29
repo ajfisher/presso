@@ -2,10 +2,18 @@
   const configEl = document.getElementById('presso-runtime-config');
   const config = configEl ? JSON.parse(configEl.textContent || '{}') : {};
   const slides = Array.from(document.querySelectorAll('.presso-slide'));
+  const buildItemSelector = ':scope > .presso-slide-body [data-build-item]';
+  applySlideAssetVars();
   const slideMetadata = Array.isArray(config.slides) ? config.slides : [];
   const slideCount = Math.max(slides.length, slideMetadata.length);
   const progress = document.querySelector('.presso-progress > span');
   const mode = document.body.dataset.mode || 'deck';
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function updateMotion() {
+    document.body.dataset.motion = (mode === 'deck' || mode === 'embed') && !reducedMotion.matches ? 'on' : 'off';
+  }
+  updateMotion();
+  reducedMotion.addEventListener('change', updateMotion);
   const serverSync = Boolean(config.server);
   const notesAllowed = config.notesPublic !== false;
   const routes = config.routes || {};
@@ -42,6 +50,7 @@
   const initialHashState = parseHashState(location.hash);
   let index = clampIndex(initialHashState?.index ?? 0);
   let buildStep = clampBuildStep(initialHashState?.buildStep ?? 0, index);
+  let nav = 'start';
   let presentationFullscreen = false;
   let fullscreenDialogMode = 'enter';
   let wakeLock = null;
@@ -79,10 +88,16 @@
     }
   }
 
-  function setIndex(next, source = 'local', nextBuildStep = 0) {
+  function setIndex(next, source = 'local', nextBuildStep = 0, requestedNav) {
     if (!canNavigateSlides) return;
     const previousIndex = index;
     index = clampIndex(next);
+    const delta = index - previousIndex;
+    if (source === 'init') {
+      nav = 'start';
+    } else if (delta !== 0) {
+      nav = requestedNav === 'jump' || Math.abs(delta) > 1 ? 'jump' : (delta > 0 ? 'forward' : 'back');
+    }
     buildStep = clampBuildStep(nextBuildStep, index);
     renderActiveSlide();
     document.body.dataset.currentSlide = String(index);
@@ -92,8 +107,11 @@
     updateStateViews(source === 'init' || previousIndex !== index);
     localStorage.setItem('presso:index', String(index));
     localStorage.setItem('presso:buildStep', String(buildStep));
-    if (source === 'local') channel?.postMessage({ buildStep, index });
-    if (source === 'local') postState(index, { buildStep });
+    if (source === 'local') {
+      const position = delta !== 0 && nav === 'jump' ? { buildStep, index, nav } : { buildStep, index };
+      channel?.postMessage(position);
+      postState(index, position);
+    }
   }
 
   function go(delta) {
@@ -592,18 +610,43 @@
     return Boolean(overlay && !overlay.hidden);
   }
 
+  function applySlideAssetVars() {
+    const deckUrl = new URL('../', import.meta.url);
+    const previews = document.querySelectorAll('template[data-slide-preview-template]');
+    const roots = [document, ...Array.from(previews, (preview) => preview.content)];
+    for (const root of roots) {
+      for (const slide of root.querySelectorAll('.presso-slide[data-presso-asset-vars]')) {
+        const declarations = JSON.parse(slide.dataset.pressoAssetVars).map(([name, parts]) => {
+          const value = parts.map((part) => typeof part === 'string'
+            ? part
+            : `url(${JSON.stringify(new URL(part.href, deckUrl).href)})`).join('');
+          return `${name}: ${value};`;
+        });
+        const currentStyle = slide.getAttribute('style');
+        if (currentStyle) declarations.unshift(currentStyle);
+        slide.setAttribute('style', declarations.join(' '));
+        slide.removeAttribute('data-presso-asset-vars');
+      }
+    }
+  }
+
   function renderActiveSlide() {
     slides.forEach((slide, i) => {
       const active = i === index;
       slide.classList.toggle('is-active', active);
-      if (active) applyBuildStep(slide, buildStep);
-      else clearBuildStep(slide);
+      if (active) {
+        slide.dataset.nav = nav;
+        applyBuildStep(slide, buildStep);
+      } else {
+        delete slide.dataset.nav;
+        clearBuildStep(slide);
+      }
     });
   }
 
   function applyBuildStep(slide, step) {
     slide.dataset.buildCurrentStep = String(step);
-    slide.querySelectorAll('[data-build-item]').forEach((item) => {
+    slide.querySelectorAll(buildItemSelector).forEach((item) => {
       const visible = buildItemStep(item) <= step;
       item.dataset.buildVisible = visible ? 'true' : 'false';
       if (visible) item.removeAttribute('aria-hidden');
@@ -613,7 +656,7 @@
 
   function clearBuildStep(slide) {
     delete slide.dataset.buildCurrentStep;
-    slide.querySelectorAll('[data-build-item]').forEach((item) => {
+    slide.querySelectorAll(buildItemSelector).forEach((item) => {
       delete item.dataset.buildVisible;
       item.removeAttribute('aria-hidden');
     });
@@ -1033,11 +1076,14 @@
       return;
     }
     const events = new EventSource('/events');
+    let awaitingInitialState = true;
     events.addEventListener('open', () => setSyncStatus('Synced'));
     events.addEventListener('state', (event) => {
       setSyncStatus('Synced');
       if (!canNavigateSlides) return;
-      applyServerState(JSON.parse(event.data), 'remote');
+      const source = awaitingInitialState && nav === 'start' ? 'init' : 'remote';
+      awaitingInitialState = false;
+      applyServerState(JSON.parse(event.data), source);
     });
     events.addEventListener('command', (event) => {
       const command = JSON.parse(event.data);
@@ -1059,7 +1105,7 @@
       presentationFullscreen = state.fullscreen;
       updateFullscreenViews();
     }
-    if (Number.isFinite(Number(state.index))) setIndex(Number(state.index), source, state.buildStep ?? 0);
+    if (Number.isFinite(Number(state.index))) setIndex(Number(state.index), source, state.buildStep ?? 0, state.nav);
   }
 
   function showFullscreenPrompt(mode) {
@@ -1239,12 +1285,12 @@
     if (event.key === 'Home') {
       if (!canNavigateSlides) return;
       event.preventDefault();
-      setIndex(0);
+      setIndex(0, 'local', 0, 'jump');
     }
     if (event.key === 'End') {
       if (!canNavigateSlides) return;
       event.preventDefault();
-      setIndex(slideCount - 1);
+      setIndex(slideCount - 1, 'local', 0, 'jump');
     }
     if (['ArrowRight', 'PageDown', ' '].includes(event.key)) {
       if (!canNavigateSlides) return;
@@ -1371,7 +1417,7 @@
 
   window.addEventListener('hashchange', () => {
     const next = parseHashState(location.hash);
-    if (next) setIndex(next.index, 'local', next.buildStep ?? 0);
+    if (next) setIndex(next.index, 'local', next.buildStep ?? 0, 'jump');
   });
   window.addEventListener('resize', () => {
     updateDeckSlideScale();
@@ -1382,7 +1428,7 @@
 
   channel?.addEventListener('message', (event) => {
     if (canNavigateSlides && Number.isFinite(Number(event.data.index))) {
-      setIndex(Number(event.data.index), 'remote', event.data.buildStep ?? 0);
+      setIndex(Number(event.data.index), 'remote', event.data.buildStep ?? 0, event.data.nav);
     }
   });
   setSyncStatus(serverSync ? 'Connecting' : 'Local');
@@ -1393,7 +1439,7 @@
   updateTeleprompterViews();
   handleWakeLockUnavailable();
   if (serverSync && initialHashState && (mode === 'deck' || mode === 'embed')) {
-    postState(index, { buildStep }).finally(connectServerEvents);
+    postState(index, { buildStep, nav: 'jump' }).finally(connectServerEvents);
   } else {
     connectServerEvents();
   }
@@ -1459,16 +1505,16 @@
 
   function slideBuildSteps(slideIndex) {
     const metadataSteps = Number(slideMetadata[slideIndex]?.buildSteps);
-    const slide = slides[slideIndex];
-    const domSteps = slide
-      ? Math.max(0, ...Array.from(slide.querySelectorAll('[data-build-item]')).map(buildItemStep))
-      : 0;
-    return Math.max(Number.isFinite(metadataSteps) ? metadataSteps : 0, domSteps);
+    let highest = Number.isSafeInteger(metadataSteps) && metadataSteps > 0 ? metadataSteps : 0;
+    for (const item of slides[slideIndex]?.querySelectorAll(buildItemSelector) ?? []) {
+      highest = Math.max(highest, buildItemStep(item));
+    }
+    return highest;
   }
 
   function buildItemStep(item) {
     const step = Number(item.dataset.buildStep);
-    return Number.isFinite(step) ? step : 0;
+    return Number.isSafeInteger(step) && step > 0 ? step : 0;
   }
 
   function progressPercent(value) {

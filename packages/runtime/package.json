@@ -42,6 +42,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ajfisher/presso-core": "^0.9.0"
+    "@ajfisher/presso-core": "^0.9.0",
+    "@csstools/css-tokenizer": "^3.0.4"
   }
 }

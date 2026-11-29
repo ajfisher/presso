@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildStatic, exportPdfs } from '@ajfisher/presso-export';
+import { buildStatic, exportPdfs, exportSnapshots } from '@ajfisher/presso-export';
 import type { Browser, Page } from 'playwright';
 
 const runBrowserSmoke = process.env.PRESSO_BROWSER_SMOKE === '1';
@@ -187,6 +187,54 @@ browserDescribe('browser smoke', () => {
     }
   }, 60000);
 
+  it('exposes live theme motion and slide navigation hooks', async () => {
+    const dist = await buildExampleDeck();
+    const staticServer = await serveStatic(dist);
+    let browser: Browser | undefined;
+
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ reducedMotion: 'no-preference' });
+      await page.goto(`${staticServer.origin}/`, { waitUntil: 'domcontentloaded' });
+      expect(await page.locator('body').getAttribute('data-motion')).toBe('on');
+      await expectSlideNavigation(page, 0, 'start');
+
+      await page.keyboard.press('ArrowRight');
+      await expectSlideNavigation(page, 1, 'forward');
+      const build = page.locator('.presso-slide.is-active [data-build-item]').first();
+      expect(await build.evaluate((item) => getComputedStyle(item).transitionDuration)).toBe('0.18s');
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      await expectSlideNavigation(page, 1, 'forward');
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('ArrowLeft');
+      await expectSlideNavigation(page, 0, 'back');
+
+      await page.goto(`${staticServer.origin}/#/1`);
+      await expectSlideNavigation(page, 1, 'jump');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      expect(await build.evaluate((item) => getComputedStyle(item).transitionDuration)).toBe('0s');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      expect(await page.locator('body').getAttribute('data-motion')).toBe('off');
+      await expectSlideNavigation(page, 1, 'start');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.locator('body[data-motion="on"]').waitFor({ state: 'attached' });
+
+      for (const [route, motion] of [['/embed/', 'on'], ['/presenter/', 'off'], ['/print/slides/', 'off']]) {
+        await page.goto(`${staticServer.origin}${route}`, { waitUntil: 'domcontentloaded' });
+        expect(await page.locator('body').getAttribute('data-motion')).toBe(motion);
+      }
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await staticServer.close();
+      }
+    }
+  }, 30000);
+
   it('supports touch swipe navigation on static deck and embed routes', async () => {
     const dist = await buildExampleDeck();
     const staticServer = await serveStatic(dist);
@@ -224,6 +272,55 @@ browserDescribe('browser smoke', () => {
       await staticServer.close();
     }
   }, 60000);
+
+  it('resolves slide variable URLs for every CSS consumer on nested routes', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-slide-var-urls-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.mkdir(path.join(deck, 'assets'));
+    await fs.writeFile(path.join(deck, 'theme.css'), '.theme-image { background-image: var(--theme-image); }');
+    const image = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
+    for (const asset of ['background.svg', 'theme.svg', 'inline image.svg']) {
+      await fs.writeFile(path.join(deck, 'assets', asset), image);
+    }
+    await fs.writeFile(path.join(deck, 'slides/001-open.md'), '# Opening\n');
+    await fs.writeFile(path.join(deck, 'slides/002-media.md'), `---
+id: media
+vars:
+  presso-bg-image: url(./assets/background.svg)
+  theme-image: url(./assets/theme.svg)
+  inline-image: 'url("./assets/inline image.svg")'
+---
+<div class="theme-image">Theme</div>
+<div class="inline-image" style="background-image:var(--inline-image)">Inline</div>
+`);
+    const site = path.join(deck, 'site');
+    await buildStatic(deck, path.join(site, 'talk'));
+    const server = await serveStatic(site);
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage();
+      const expected = ['background.svg', 'theme.svg', 'inline%20image.svg'].map((file) => `url("${server.origin}/talk/assets/${file}")`);
+      for (const route of ['/talk/#/1', '/talk/embed/#/1', '/talk/print/slides/', '/talk/presenter/']) {
+        await page.goto(`${server.origin}${route}`, { waitUntil: 'domcontentloaded' });
+        const selector = route.endsWith('/presenter/') ? '[data-next-preview] [data-slide-id="media"]' : '[data-slide-id="media"]';
+        const slide = page.locator(selector);
+        await slide.waitFor({ state: 'attached' });
+        const images = await slide.evaluate((slide) => [
+          slide, slide.querySelector('.theme-image')!, slide.querySelector('.inline-image')!
+        ].map((element) => getComputedStyle(element).backgroundImage));
+        expect(images, route).toEqual(expected);
+      }
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await server.close();
+      }
+    }
+  });
 
   it('keeps presenter and control chrome stable under broad deck theme selectors', async () => {
     const dist = await buildHostileThemeDeck();
@@ -302,6 +399,48 @@ browserDescribe('browser smoke', () => {
     }
   }, 60000);
 
+  it('advances past invalid hand-written build steps in dev', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-hand-written-builds-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'slides/001-first.md'), `<div data-build-item data-build-step="1">One</div>
+<div data-build-item data-build-step="1.5">Fractional</div>
+<div data-build-item data-build-step="9007199254740992">Unsafe integer</div>
+
+:::notes
+<div data-build-item data-build-step="8">Speaker notes</div>
+:::
+`);
+    await fs.writeFile(path.join(deck, 'slides/002-next.md'), '# Next\n');
+    const devServer = await startDevServer(deck);
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage();
+      await page.goto(devServer.origin, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(page, 0);
+      await expectBuildItemVisible(page, 1, false);
+      expect(await page.locator('[data-build-step="1.5"]').getAttribute('data-build-visible')).toBe('true');
+
+      for (const [index, buildStep] of [[0, 1], [1, 0]] as const) {
+        const [response] = await Promise.all([
+          page.waitForResponse((response) => new URL(response.url()).pathname === '/state' && response.request().method() === 'POST', { timeout: 5000 }),
+          page.keyboard.press('ArrowRight')
+        ]);
+        expect(await response.json()).toMatchObject({ index, buildStep });
+        await expectCurrentSlide(page, index);
+        await expectCurrentBuildStep(page, buildStep);
+      }
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await devServer.close();
+      }
+    }
+  });
+
   it('syncs controller state with the deck and presenter over the dev server', async () => {
     const devServer = await startDevServer();
     const playwright = await import('playwright');
@@ -341,6 +480,8 @@ browserDescribe('browser smoke', () => {
       await presenterPage.locator('button[data-action="controller-close"]').click();
 
       await controlPage.locator('button[data-action="next"]').click();
+      await expectSlideNavigation(deckPage, 1, 'forward');
+      await expectSlideNavigation(presenterPage, 1, 'forward');
       await expectCurrentSlide(deckPage, 1);
       await expectCurrentSlide(presenterPage, 1);
       await expectCurrentSlide(controlPage, 1);
@@ -349,6 +490,9 @@ browserDescribe('browser smoke', () => {
       await expectCurrentBuildStep(controlPage, 0);
       await expectText(controlPage, '[data-current-title]', 'A tiny vertical slice');
       await expectText(controlPage, '[data-current-position]', '2');
+
+      await presenterPage.reload({ waitUntil: 'domcontentloaded' });
+      await expectSlideNavigation(presenterPage, 1, 'start');
 
       await deckPage.keyboard.press('ArrowRight');
       await expectCurrentSlide(deckPage, 1);
@@ -380,6 +524,20 @@ browserDescribe('browser smoke', () => {
       await expectCurrentBuildStep(presenterPage, 0);
       await expectCurrentBuildStep(controlPage, 0);
       await expectText(controlPage, '[data-current-position]', '3');
+
+      await presenterPage.keyboard.press('ArrowLeft');
+      await expectSlideNavigation(deckPage, 1, 'back');
+      await expectSlideNavigation(presenterPage, 1, 'back');
+      await expectServerState(devServer.origin, 1, 3);
+      await expectCurrentSlide(controlPage, 1);
+
+      await controlPage.keyboard.press('Home');
+      await expectSlideNavigation(deckPage, 0, 'jump');
+      await expectSlideNavigation(presenterPage, 0, 'jump');
+
+      await deckPage.goto(`${devServer.origin}/#/1`, { waitUntil: 'domcontentloaded' });
+      await expectSlideNavigation(deckPage, 1, 'jump');
+      await expectSlideNavigation(presenterPage, 1, 'jump');
 
       await deckPage.goto(`${devServer.origin}/#/5`, { waitUntil: 'domcontentloaded' });
       await expectCurrentSlide(deckPage, 5);
@@ -581,6 +739,83 @@ browserDescribe('browser smoke', () => {
       expect(header.startsWith('%PDF')).toBe(true);
     }
   }, 60000);
+
+  it('exports snapshots at the final step or at every step including zero', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-snapshot-smoke-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'presso.config.mjs'), `export default {
+  size: { width: 320, height: 180 }, notes: { public: 'visible' }
+};`);
+    await fs.writeFile(path.join(deck, 'slides/001-title.md'), '# Same slide\n\n:::notes\nNOTES_MUST_STAY_OUT\n:::\n');
+    await fs.writeFile(path.join(deck, 'slides/002-builds.md'), `# Builds
+
+:::fragment
+- First
+- Second
+:::
+
+<p data-build-item data-build-step="2.5">Ordinary content</p>
+`);
+    await fs.writeFile(path.join(deck, 'slides/003-end.md'), '# Same slide\n');
+    await fs.mkdir(path.join(deck, 'snapshots'));
+    await fs.writeFile(path.join(deck, 'snapshots/01-builds.png'), 'previous output');
+
+    const final = await exportSnapshots(deck);
+    expect(final.map((file) => path.relative(deck, file))).toEqual([
+      'snapshots/00-title.png', 'snapshots/01-builds.png', 'snapshots/02-end.png'
+    ]);
+    const all = await exportSnapshots(deck, { steps: 'all', outDir: 'all', sheet: true });
+    expect(all.map((file) => path.basename(file))).toEqual([
+      '00-title-0.png', '01-builds-0.png', '01-builds-1.png', '01-builds-2.png', '02-end-0.png', 'index.html'
+    ]);
+    const finalBuild = await fs.readFile(final[1]!);
+    expect((await fs.readFile(final[0]!)).equals(await fs.readFile(final[2]!))).toBe(true);
+    expect(finalBuild.equals(await fs.readFile(all[3]!))).toBe(true);
+    expect(finalBuild.equals(await fs.readFile(all[1]!))).toBe(false);
+    const sheet = await fs.readFile(all[5]!, 'utf8');
+    expect(sheet).toContain('src="01-builds-2.png"');
+    expect(sheet).toContain('1 · builds · Step 2');
+    expect(sheet).not.toContain('NOTES_MUST_STAY_OUT');
+
+    const scaled = await exportSnapshots(deck, { slides: 'end', scale: 2, motion: true, settleMs: 0, outDir: 'scaled' });
+    expect(scaled.map((file) => path.basename(file))).toEqual(['02-end.png']);
+    const png = await fs.readFile(scaled[0]!);
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([640, 360]);
+  }, 60000);
+
+  it('settles delayed snapshot transitions in both motion modes and skips infinite animations', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-snapshot-settling-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'presso.config.mjs'), 'export default { size: { width: 320, height: 180 } };');
+    await fs.writeFile(path.join(deck, 'theme.css'), `
+[data-slide-id="animated"] [data-build-item] { transition: opacity .4s; }
+[data-slide-id="animated"] .delayed { opacity: 1; transition: opacity .4s 1s; }
+[data-slide-id="animated"] [data-build-visible="false"] .delayed { opacity: 0; }
+.loop { position: absolute; width: 0; height: 0; }
+[data-slide-id="animated"] .loop { animation: move .1s infinite; }
+@keyframes move { to { transform: translateX(1px); } }
+`);
+    const content = `# Same slide
+
+:::fragment
+- First item <span class="delayed">and delayed text</span>
+:::
+
+<span class="loop" aria-hidden="true"></span>
+`;
+    await fs.writeFile(path.join(deck, 'slides/001-plain.md'), content);
+    await fs.writeFile(path.join(deck, 'slides/002-animated.md'), content);
+
+    for (const motion of [false, true]) {
+      const start = performance.now();
+      const outputs = await exportSnapshots(deck, { steps: 'all', motion, outDir: motion ? 'normal' : 'reduced' });
+      expect(performance.now() - start).toBeLessThan(10_000);
+      const [plain, animated] = await Promise.all([fs.readFile(outputs[1]!), fs.readFile(outputs[3]!)]);
+      expect(animated.equals(plain)).toBe(true);
+    }
+  }, 30000);
 });
 
 async function buildExampleDeck(): Promise<string> {
@@ -909,6 +1144,11 @@ async function expectActiveSlide(page: Page, index = 0): Promise<void> {
   await page.waitForSelector(`.presso-slide.is-active[data-slide-index="${index}"]`);
   await expectCurrentSlide(page, index);
   expect(await page.locator('.presso-slide.is-active').evaluate((slide) => getComputedStyle(slide).display)).toBe('grid');
+}
+
+async function expectSlideNavigation(page: Page, index: number, nav: 'start' | 'forward' | 'back' | 'jump'): Promise<void> {
+  await page.locator(`.presso-slide.is-active[data-slide-index="${index}"][data-nav="${nav}"]`).waitFor({ state: 'attached', timeout: 5000 });
+  expect(await page.locator('.presso-slide:not(.is-active)[data-nav]').count()).toBe(0);
 }
 
 async function expectActiveLayout(page: Page, layout: { id: string; layout: string }): Promise<void> {
