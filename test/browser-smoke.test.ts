@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -839,6 +839,32 @@ vars:
         await devServer.close();
       }
     }
+  }, 30000);
+
+  it('reports the first settled layout finding for each element and honors check opt-outs', async () => {
+    const fixture = path.resolve('test/fixtures/layout-check');
+    const cli = path.resolve('packages/server/dist/cli.js');
+    const run = (...flags: string[]) => new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
+      execFile(process.execPath, [cli, 'check', fixture, ...flags], { timeout: 20000 }, (error, stdout, stderr) => {
+        if (error && typeof error.code !== 'number') {
+          reject(error);
+          return;
+        }
+        resolve({ code: error ? Number(error.code) : 0, stdout, stderr });
+      });
+    });
+
+    const output = await run('--json');
+    expect(output.stderr).toBe('');
+    expect(output.code).toBe(1);
+    expect(JSON.parse(output.stdout)).toMatchObject([
+      { slideIndex: 1, slideId: 'edge', step: 1, kind: 'outside', element: 'svg g.markers', edge: 'left', pixels: 20 },
+      { slideIndex: 2, slideId: 'body', step: 0, kind: 'body-overflow', element: 'slide body', dimension: 'height', pixels: 30 },
+      { slideIndex: 3, slideId: 'heading', step: 0, kind: 'heading-overlap', element: 'div.details "Details"', heading: 'h2' }
+    ]);
+
+    const tolerant = await run('--json', '--tolerance=1000');
+    expect(tolerant).toEqual({ code: 0, stdout: '[]\n', stderr: '' });
   }, 30000);
 
   it('syncs controller state with the deck and presenter over the dev server', async () => {

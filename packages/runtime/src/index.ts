@@ -88,6 +88,10 @@ export function readRuntimeAsset(name: RuntimeAssetName): { content: string; con
   };
 }
 
+export function readLayoutCheckScript(): string {
+  return readFileSync(new URL('presso-layout-check.js', ASSET_ROOT), 'utf8');
+}
+
 export function renderSnapshotSheet(
   images: ReadonlyArray<{ fileName: string; index: number; slideId: string; step: number }>, size: DeckSize
 ): string {

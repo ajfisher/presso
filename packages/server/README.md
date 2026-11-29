@@ -29,6 +29,7 @@ npm install --save-dev @ajfisher/presso-server
 presso dev [deckDir] [--port=3030]
 presso build [deckDir]
 presso stats [deckDir] [--wpm=130] [--min-words=11] [--json]
+presso check [deckDir] [--tolerance=2] [--json]
 presso pdf [deckDir] [--layout=slides|notes|speaker|handout] [--all] [--out=file.pdf]
 presso snapshot [deckDir] [--steps=all] [--slides=ids-or-ranges] [--scale=2] [--motion] [--settle=10000] [--sheet] [--out=dir]
 presso transcript [deckDir] [--profile=full|notes|notes-visuals] [--fragment] [--out=file.md]

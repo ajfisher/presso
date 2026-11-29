@@ -1,0 +1,21 @@
+[data-slide-id="body"] > .presso-slide-body {
+  align-content: start;
+  display: block;
+  height: 500px;
+}
+
+[data-slide-id="body"] > .presso-slide-body::after {
+  content: "Overflowing footer";
+  background: #2d2d2d;
+  display: block;
+  height: 40px;
+}
+
+[data-slide-id="edge"] .marker[data-build-state="current"] {
+  animation: settle-edge 120ms 40ms both;
+}
+
+@keyframes settle-edge {
+  from { transform: translateX(40px); }
+  to { transform: translateX(0); }
+}

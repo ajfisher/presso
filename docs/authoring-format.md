@@ -250,6 +250,7 @@ pipeline:
 | `backgroundFit` | Legacy shorthand for image background sizing | Runtime background sizing |
 | `vars` | Map of CSS custom property names to strings or numbers | Per-slide theme settings |
 | `time` | `"6:00"` or `"00:06:00"` | Timing interpolation and presenter view |
+| `check` | `false` | Layout check omission |
 | `transcript` | `false` | Transcript export omission |
 | `transcriptVisual` | Asset path, `true`, or `false` | Transcript visual selection |
 | `transcriptBody` | `true`, `false`, or `statement` | Transcript body inclusion |
@@ -696,6 +697,10 @@ replaces it with the review label.
 
 Use a positive safe integer for `data-build-until`. An item with
 `data-build-step="2" data-build-until="4"` is visible during steps 2 and 3.
+
+For intentional bleed, put `data-check="off"` on the element to skip it and
+its contents when running `presso check`. To skip the whole slide, set
+`check: false` in the slide frontmatter.
 
 Rules:
 
