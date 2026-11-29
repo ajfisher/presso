@@ -548,8 +548,17 @@ fragment:
 :::
 ```
 
-Static HTML presentation routes keep interactive builds. Notes, transcript,
-print, PDF, and manifest outputs render the fully built slide content.
+Use `until` to hide a fragment's items from that step onward. Here the status
+appears at step 1 and disappears at step 3.
+
+```markdown
+:::fragment{until="3"}
+Draft ready for review.
+:::
+```
+
+Static HTML presentation routes keep interactive builds. Print, PDF, handouts,
+and the HTML transcript show the final step of a ranged build.
 
 ### Charts And SVG
 
@@ -583,6 +592,22 @@ fragment on the same step appear together.
 Use positive whole numbers within JavaScript's safe integer range. Elements
 with other step values stay visible from step zero. Only slide body elements
 contribute build steps.
+
+Add `data-build-until` to hide an item starting at that step. Both boundaries
+count towards the slide's build steps. With no `data-build-step`, the item is
+visible on arrival. In this diagram the draft label appears first and step 2
+replaces it with the review label.
+
+```html
+<svg viewBox="0 0 600 200">
+  <text x="20" y="40" data-build-item data-build-until="2">Draft</text>
+  <circle cx="300" cy="100" r="30" data-build-item data-build-step="1"/>
+  <text x="20" y="40" data-build-item data-build-step="2">Reviewed</text>
+</svg>
+```
+
+Use a positive safe integer for `data-build-until`. An item with
+`data-build-step="2" data-build-until="4"` is visible during steps 2 and 3.
 
 Rules:
 

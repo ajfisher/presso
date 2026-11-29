@@ -441,6 +441,98 @@ vars:
     }
   });
 
+  it('restores ranged build items going backwards and renders the final range in print', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-build-ranges-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'slides/001-ranges.md'), `---
+vars:
+  presso-build-step: 9
+---
+
+# Build ranges
+
+<svg viewBox="0 0 600 200">
+<g id="draft" data-build-item data-build-until="2" data-build-state="authored"><text x="20" y="40">Draft</text></g>
+<g id="marker" data-build-item data-build-step="1"><circle cx="300" cy="100" r="30"/></g>
+<g id="reviewed" data-build-item data-build-step="2"><text x="20" y="40">Reviewed</text></g>
+</svg>
+
+<p id="window" data-build-item data-build-step="2" data-build-until="4">Review window</p>
+`);
+    await fs.writeFile(path.join(deck, 'slides/002-next.md'), '# Next\n');
+    await fs.writeFile(path.join(deck, 'theme.css'), `
+body:is([data-mode^="print-"], [data-mode="transcript"]) [data-build-until] { visibility: visible; opacity: 1; }
+`);
+    const staticServer = await serveStatic(await buildStatic(deck));
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      await page.goto(staticServer.origin, { waitUntil: 'domcontentloaded' });
+      const states = [
+        ['shown', 'pending', 'pending', 'pending'],
+        ['shown', 'current', 'pending', 'pending'],
+        ['gone', 'shown', 'current', 'current'],
+        ['gone', 'shown', 'shown', 'shown'],
+        ['gone', 'shown', 'shown', 'gone']
+      ];
+      const items = page.locator('.presso-slide.is-active [data-build-item]');
+      const expectStep = async (step: number) => {
+        await expectCurrentBuildStep(page, step);
+        expect(await page.locator('.presso-slide.is-active').evaluate((slide) => (
+          (slide as HTMLElement).style.getPropertyValue('--presso-build-step')
+        ))).toBe(String(step));
+        expect(await items.evaluateAll((nodes) => nodes.map((node) => [
+          node.getAttribute('data-build-state'),
+          node.getAttribute('data-build-visible'),
+          node.getAttribute('aria-hidden'),
+          getComputedStyle(node).visibility
+        ]))).toEqual(states[step]!.map((state) => (
+          state === 'shown' || state === 'current' ? [state, 'true', null, 'visible'] : [state, 'false', 'true', 'hidden']
+        )));
+      };
+
+      await expectStep(0);
+      for (const step of [1, 2, 3, 4]) {
+        await page.keyboard.press('ArrowRight');
+        await expectStep(step);
+      }
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentSlide(page, 1);
+      const inactive = page.locator('.presso-slide[data-slide-index="0"]');
+      expect(await inactive.locator('[data-build-state]').count()).toBe(1);
+      expect(await inactive.locator('#draft').getAttribute('data-build-state')).toBe('authored');
+      expect(await inactive.evaluate((slide) => (slide as HTMLElement).style.getPropertyValue('--presso-build-step').trim())).toBe('9');
+
+      for (const step of [4, 3, 2, 1, 0]) {
+        await page.keyboard.press('ArrowLeft');
+        await expectStep(step);
+      }
+      expect(await page.locator('.presso-slide[data-slide-index="1"]').evaluate((slide) => (
+        (slide as HTMLElement).style.getPropertyValue('--presso-build-step')
+      ))).toBe('');
+
+      const print = await browser.newPage({ javaScriptEnabled: false });
+      for (const route of ['/print/slides/', '/print/speaker/', '/print/handout/', '/transcript/']) {
+        await print.emulateMedia({ media: route.startsWith('/print/') ? 'print' : 'screen' });
+        await print.goto(`${staticServer.origin}${route}`);
+        expect(await print.locator('#draft').getAttribute('data-build-state')).toBe('gone');
+        expect(await print.locator('#window').evaluate((item) => getComputedStyle(item).visibility)).toBe('hidden');
+        expect(await print.locator('#draft').evaluate((item) => getComputedStyle(item).visibility)).toBe('hidden');
+        expect(await print.locator('#reviewed').evaluate((item) => getComputedStyle(item).visibility)).toBe('visible');
+        expect(await print.locator('#reviewed').evaluate((item) => getComputedStyle(item).getPropertyValue('--presso-build-step'))).toBe('4');
+      }
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await staticServer.close();
+      }
+    }
+  }, 30000);
+
   it('syncs controller state with the deck and presenter over the dev server', async () => {
     const devServer = await startDevServer();
     const playwright = await import('playwright');

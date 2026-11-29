@@ -1877,6 +1877,12 @@
     padding: 3rem 1.5rem;
     line-height: 1.55;
   }
+
+  body[data-mode^="print-"] .presso-slide[data-build-current-step] > .presso-slide-body [data-build-item][data-build-state="gone"],
+  body[data-mode="transcript"] > main > section[data-build-current-step] [data-build-item][data-build-state="gone"] {
+    visibility: hidden;
+    opacity: 0;
+  }
 }
 
 @layer presso.print {

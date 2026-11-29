@@ -155,6 +155,35 @@ Right
 <div data-build-item data-build-step="4">Four</div>`).buildSteps).toBe(4);
   });
 
+  it('counts valid range ends in the slide body', () => {
+    const rendered = renderSlideMarkdown(`<svg viewBox="0 0 20 20">
+<rect data-build-item data-build-step="2" data-build-until="3" width="20" height="20"/>
+</svg>
+
+<p data-build-until="4">Unmarked</p>
+<p data-build-item data-build-until="5.5">Fractional</p>
+
+:::notes
+<p data-build-item data-build-until="6">Notes</p>
+:::`);
+
+    expect(rendered.buildSteps).toBe(3);
+  });
+
+  it('applies a fragment range end to every item it creates', () => {
+    const rendered = renderSlideMarkdown(`:::fragment{until="4"}
+- First
+- Second
+
+Third paragraph
+:::`);
+
+    expect(rendered.buildSteps).toBe(4);
+    expect(rendered.bodyHtml).toContain('<li data-build-item data-build-step="1" data-build-until="4">First</li>');
+    expect(rendered.bodyHtml).toContain('<li data-build-item data-build-step="2" data-build-until="4">Second</li>');
+    expect(rendered.bodyHtml).toContain('<p data-build-item data-build-step="3" data-build-until="4">Third paragraph</p>');
+  });
+
   it.each([
     ['columns', '<p data-build-item data-build-step="3">Column group</p>'],
     ['column', '<p data-build-item data-build-step="3">First column</p>'],

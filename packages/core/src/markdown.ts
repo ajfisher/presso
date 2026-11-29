@@ -1,5 +1,5 @@
 import { marked } from 'marked';
-import { defaultTreeAdapter, html, parseFragment } from 'parse5';
+import { defaultTreeAdapter, html, parseFragment, serialize, type DefaultTreeAdapterTypes } from 'parse5';
 
 const NOTES_RE = /^:::notes\s*\n([\s\S]*?)\n:::\s*$/m;
 const INLINE_DIRECTIVE_RE = /^::([a-zA-Z][\w-]*)(\{[^}]*\})?\s*$/gm;
@@ -52,18 +52,62 @@ export function renderSlideMarkdown(markdown: string): RenderedMarkdown {
 
 function highestBuildStep(bodyHtml: string): number {
   if (!/data-build-item/i.test(bodyHtml)) return 0;
+  return highestItemStep(collectBuildItems(parseSlideBody(bodyHtml)));
+}
+
+type BuildItem = DefaultTreeAdapterTypes.Element;
+
+function parseSlideBody(bodyHtml: string) {
   const body = defaultTreeAdapter.createElement('div', html.NS.HTML, []);
-  const pending = [...parseFragment(body, bodyHtml, {}).childNodes];
-  let highest = 0;
+  return parseFragment(body, bodyHtml, {});
+}
+
+function collectBuildItems(body: DefaultTreeAdapterTypes.DocumentFragment): BuildItem[] {
+  const pending = [...body.childNodes];
+  const items: BuildItem[] = [];
   while (pending.length) {
     const node = pending.pop()!;
     if (!defaultTreeAdapter.isElementNode(node)) continue;
     for (const child of node.childNodes) pending.push(child);
-    if (!node.attrs.some(({ name }) => name === 'data-build-item')) continue;
-    const step = Number(node.attrs.find(({ name }) => name === 'data-build-step')?.value);
-    if (Number.isSafeInteger(step) && step > highest) highest = step;
+    if (node.attrs.some(({ name }) => name === 'data-build-item')) items.push(node);
+  }
+  return items;
+}
+
+function highestItemStep(items: BuildItem[]): number {
+  let highest = 0;
+  for (const item of items) {
+    highest = Math.max(highest, readBuildStep(item, 'data-build-step'), readBuildStep(item, 'data-build-until'));
   }
   return highest;
+}
+
+function readBuildStep(item: BuildItem, attribute: string): number {
+  const step = Number(item.attrs.find(({ name }) => name === attribute)?.value);
+  return Number.isSafeInteger(step) && step > 0 ? step : 0;
+}
+
+/** Resolves non-interactive slide content when an authored build range has an end. */
+export function renderFinalBuild(bodyHtml: string, buildSteps: number): { bodyHtml: string; step: number } | undefined {
+  if (!/data-build-until/i.test(bodyHtml)) return;
+  const body = parseSlideBody(bodyHtml);
+  const items = collectBuildItems(body);
+  if (!items.some((item) => readBuildStep(item, 'data-build-until'))) return;
+  const step = Math.max(buildSteps, highestItemStep(items));
+  for (const item of items) {
+    const gone = readBuildStep(item, 'data-build-until') > 0;
+    const state = gone ? 'gone' : readBuildStep(item, 'data-build-step') === step ? 'current' : 'shown';
+    setItemAttribute(item, 'data-build-state', state);
+    setItemAttribute(item, 'data-build-visible', String(!gone));
+    if (gone) setItemAttribute(item, 'aria-hidden', 'true');
+  }
+  return { bodyHtml: serialize(body), step };
+}
+
+function setItemAttribute(item: BuildItem, name: string, value: string): void {
+  const existing = item.attrs.find((attr) => attr.name === name);
+  if (existing) existing.value = value;
+  else item.attrs.push({ name, value });
 }
 
 export function renderMarkdown(markdown: string, options: RenderMarkdownOptions = {}): string {
@@ -240,7 +284,8 @@ function renderBuildFragment(
 ): string {
   const prepared = transformDirectives(content.trim(), options, context, false);
   const tokens = buildTokens(prepared);
-  const html = tokens.map((token) => renderBuildToken(token, options, context)).join('\n');
+  const until = attrs.until === undefined ? '' : ` data-build-until="${escapeHtml(attrs.until)}"`;
+  const html = tokens.map((token) => renderBuildToken(token, options, context, until)).join('\n');
   return `<div${classAttr('presso-fragment', attrs)} data-directive="fragment">${html}</div>`;
 }
 
@@ -249,16 +294,16 @@ function buildTokens(markdown: string): MarkdownToken[] {
     .filter((token) => token.type !== 'space' && token.raw?.trim());
 }
 
-function renderBuildToken(token: MarkdownToken, options: Required<RenderMarkdownOptions>, context: RenderContext): string {
+function renderBuildToken(token: MarkdownToken, options: Required<RenderMarkdownOptions>, context: RenderContext, until: string): string {
   const html = marked.parse(token.raw ?? '', { async: false, gfm: true, breaks: options.breaks }) as string;
   if (token.type === 'list') {
-    return markDirectListItems(html, context);
+    return markDirectListItems(html, context, until);
   }
   const step = nextBuildStep(context);
-  return addBuildAttrsToFirstTag(html, step);
+  return addBuildAttrsToFirstTag(html, step, until);
 }
 
-function markDirectListItems(html: string, context: RenderContext): string {
+function markDirectListItems(html: string, context: RenderContext, until: string): string {
   let listDepth = 0;
   return html.replace(/<\/?(?:ul|ol|li)\b[^>]*>/gi, (tag) => {
     const tagName = tag.match(/^<\/?([a-z]+)/i)?.[1]?.toLowerCase();
@@ -272,19 +317,19 @@ function markDirectListItems(html: string, context: RenderContext): string {
       return tag;
     }
     if (tagName === 'li' && !closing && listDepth === 1) {
-      return addBuildAttrsToTag(tag, nextBuildStep(context));
+      return addBuildAttrsToTag(tag, nextBuildStep(context), until);
     }
     return tag;
   });
 }
 
-function addBuildAttrsToFirstTag(html: string, step: number): string {
-  const markedHtml = html.replace(/<([a-z][\w:-]*)(\s[^>]*)?>/i, (tag) => addBuildAttrsToTag(tag, step));
-  return markedHtml === html ? `<span data-build-item data-build-step="${step}">${html}</span>` : markedHtml;
+function addBuildAttrsToFirstTag(html: string, step: number, until: string): string {
+  const markedHtml = html.replace(/<([a-z][\w:-]*)(\s[^>]*)?>/i, (tag) => addBuildAttrsToTag(tag, step, until));
+  return markedHtml === html ? `<span data-build-item data-build-step="${step}"${until}>${html}</span>` : markedHtml;
 }
 
-function addBuildAttrsToTag(tag: string, step: number): string {
-  return tag.replace(/^<([a-z][\w:-]*)/i, `<$1 data-build-item data-build-step="${step}"`);
+function addBuildAttrsToTag(tag: string, step: number, until: string): string {
+  return tag.replace(/^<([a-z][\w:-]*)/i, (_match, tagName: string) => `<${tagName} data-build-item data-build-step="${step}"${until}`);
 }
 
 function nextBuildStep(context: RenderContext): number {

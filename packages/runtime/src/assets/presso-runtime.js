@@ -3,6 +3,9 @@
   const config = configEl ? JSON.parse(configEl.textContent || '{}') : {};
   const slides = Array.from(document.querySelectorAll('.presso-slide'));
   const buildItemSelector = ':scope > .presso-slide-body [data-build-item]';
+  const buildStepProperty = '--presso-build-step';
+  const authoredBuildStepStyles = new WeakMap();
+  const authoredBuildStates = new WeakMap();
   applySlideAssetVars();
   const slideMetadata = Array.isArray(config.slides) ? config.slides : [];
   const slideCount = Math.max(slides.length, slideMetadata.length);
@@ -645,9 +648,24 @@
   }
 
   function applyBuildStep(slide, step) {
+    if (!authoredBuildStepStyles.has(slide)) {
+      authoredBuildStepStyles.set(slide, {
+        value: slide.style.getPropertyValue(buildStepProperty),
+        priority: slide.style.getPropertyPriority(buildStepProperty)
+      });
+    }
     slide.dataset.buildCurrentStep = String(step);
+    slide.style.setProperty(buildStepProperty, String(step));
     slide.querySelectorAll(buildItemSelector).forEach((item) => {
-      const visible = buildItemStep(item) <= step;
+      if (!authoredBuildStates.has(item)) authoredBuildStates.set(item, item.getAttribute('data-build-state'));
+      const start = buildStepValue(item.dataset.buildStep);
+      const until = buildStepValue(item.dataset.buildUntil);
+      let state = 'shown';
+      if (until && step >= until) state = 'gone';
+      else if (step < start) state = 'pending';
+      else if (start && step === start) state = 'current';
+      const visible = state === 'shown' || state === 'current';
+      item.dataset.buildState = state;
       item.dataset.buildVisible = visible ? 'true' : 'false';
       if (visible) item.removeAttribute('aria-hidden');
       else item.setAttribute('aria-hidden', 'true');
@@ -656,7 +674,16 @@
 
   function clearBuildStep(slide) {
     delete slide.dataset.buildCurrentStep;
+    const authored = authoredBuildStepStyles.get(slide);
+    if (authored) {
+      slide.style.setProperty(buildStepProperty, authored.value, authored.priority);
+      authoredBuildStepStyles.delete(slide);
+    }
     slide.querySelectorAll(buildItemSelector).forEach((item) => {
+      const authoredState = authoredBuildStates.get(item);
+      if (authoredState === null) delete item.dataset.buildState;
+      else if (authoredState !== undefined) item.dataset.buildState = authoredState;
+      authoredBuildStates.delete(item);
       delete item.dataset.buildVisible;
       item.removeAttribute('aria-hidden');
     });
@@ -1507,13 +1534,13 @@
     const metadataSteps = Number(slideMetadata[slideIndex]?.buildSteps);
     let highest = Number.isSafeInteger(metadataSteps) && metadataSteps > 0 ? metadataSteps : 0;
     for (const item of slides[slideIndex]?.querySelectorAll(buildItemSelector) ?? []) {
-      highest = Math.max(highest, buildItemStep(item));
+      highest = Math.max(highest, buildStepValue(item.dataset.buildStep), buildStepValue(item.dataset.buildUntil));
     }
     return highest;
   }
 
-  function buildItemStep(item) {
-    const step = Number(item.dataset.buildStep);
+  function buildStepValue(value) {
+    const step = Number(value);
     return Number.isSafeInteger(step) && step > 0 ? step : 0;
   }
 

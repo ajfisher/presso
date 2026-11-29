@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Deck, DeckSize, NotesPublicPolicy, Slide, SlideBackground, SlideBackgroundOverlay } from '@ajfisher/presso-core';
+import { renderFinalBuild, type Deck, type DeckSize, type NotesPublicPolicy, type Slide, type SlideBackground, type SlideBackgroundOverlay } from '@ajfisher/presso-core';
 import { splitRelativeCssUrls, type CssUrlPart } from './css-urls.js';
 export { renderTranscriptMarkdown, resolveTranscriptProfile, TRANSCRIPT_PROFILES, type TranscriptMarkdownOptions, type TranscriptProfile } from './transcript.js';
 
@@ -310,16 +310,18 @@ function renderSlide(slide: Slide, context: RenderContext): string {
   const classNames = ['presso-slide', ...slide.class].join(' ');
   const target = slide.targetTimeSeconds === undefined ? '' : secondsToClock(slide.targetTimeSeconds);
   const background = renderBackground(slide.background);
+  const finalBuild = context.mode.startsWith('print-') ? renderFinalBuild(slide.bodyHtml, slide.buildSteps) : undefined;
   return renderTemplate('slide', {
     backgroundKind: escapeAttr(background.kind),
-    bodyHtml: rewriteRelativeHtml(slide.bodyHtml, context.assetPrefix),
+    bodyHtml: rewriteRelativeHtml(finalBuild?.bodyHtml ?? slide.bodyHtml, context.assetPrefix),
+    buildCurrentStepAttr: finalBuild ? ` data-build-current-step="${finalBuild.step}"` : '',
     buildSteps: String(slide.buildSteps),
     classNames: escapeAttr(classNames),
     index: String(slide.index),
     layout: escapeAttr(slide.layout),
     notesHtml: context.includeNotes ? rewriteRelativeHtml(slide.notesHtml, context.assetPrefix) : '',
     slideId: escapeAttr(slide.id),
-    styleAttr: renderSlideStyleAttributes(background.style, slide.vars),
+    styleAttr: renderSlideStyleAttributes(background.style, finalBuild ? { ...slide.vars, '--presso-build-step': String(finalBuild.step) } : slide.vars),
     targetSourceAttr: slide.targetTimeSource ? ` data-target-source="${escapeAttr(slide.targetTimeSource)}"` : '',
     targetTime: escapeAttr(target),
     title: escapeAttr(slide.title)
@@ -426,11 +428,15 @@ function renderNotes(deck: Deck, context: RenderContext): string {
 
 function renderTranscriptHtml(deck: Deck, context: RenderContext): string {
   return renderTemplate('transcript', {
-    sections: deck.slides.map((slide) => renderTemplate('transcriptSection', {
-      bodyHtml: rewriteRelativeHtml(slide.bodyHtml, context.assetPrefix),
-      notesHtml: context.includeNotes ? rewriteRelativeHtml(slide.notesHtml, context.assetPrefix) : '',
-      title: escapeHtml(slide.title)
-    })).join('\n'),
+    sections: deck.slides.map((slide) => {
+      const finalBuild = renderFinalBuild(slide.bodyHtml, slide.buildSteps);
+      return renderTemplate('transcriptSection', {
+        bodyHtml: rewriteRelativeHtml(finalBuild?.bodyHtml ?? slide.bodyHtml, context.assetPrefix),
+        buildAttrs: finalBuild ? ` data-build-current-step="${finalBuild.step}" style="--presso-build-step: ${finalBuild.step};"` : '',
+        notesHtml: context.includeNotes ? rewriteRelativeHtml(slide.notesHtml, context.assetPrefix) : '',
+        title: escapeHtml(slide.title)
+      });
+    }).join('\n'),
     title: escapeHtml(deck.config.title)
   });
 }
