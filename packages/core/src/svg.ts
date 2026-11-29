@@ -176,7 +176,7 @@ function projectParts(
   return scope;
 }
 
-const DEFINITION_TAGS = new Set(['defs', 'symbol', 'linearGradient', 'radialGradient', 'pattern', 'clipPath', 'mask', 'filter', 'marker']);
+const SVG_RESOURCE_TAGS = new Set(['defs', 'symbol', 'linearGradient', 'radialGradient', 'pattern', 'clipPath', 'mask', 'filter', 'marker', 'title', 'desc']);
 
 function referencedResources(svg: SvgElement, timings: Map<string, PartTiming>): {
   required: Set<SvgElement>; hiddenTargets: Set<SvgElement>;
@@ -190,7 +190,7 @@ function referencedResources(svg: SvgElement, timings: Map<string, PartTiming>):
     pending.push(node);
   }
   function index(node: SvgElement, withinDefinition = false): void {
-    const definition = withinDefinition || (node.namespaceURI === html.NS.SVG && DEFINITION_TAGS.has(node.tagName));
+    const definition = withinDefinition || (node.namespaceURI === html.NS.SVG && SVG_RESOURCE_TAGS.has(node.tagName));
     const id = svgAttribute(node, 'id');
     if (id && node.namespaceURI === html.NS.SVG) targets.set(id, { node, definition });
     // An unlabelled stylesheet can apply to any retained artwork in the drawing.
@@ -223,6 +223,12 @@ function referencedResources(svg: SvgElement, timings: Map<string, PartTiming>):
     if (baseline) projected.add(node);
     for (const { name: attr, value } of node.attrs) {
       if (attr === 'href' || attr === 'src') addReference(value);
+      if (ID_LIST_ATTRIBUTES.has(attr)) {
+        for (const id of value.trim().split(/\s+/)) addReference('#' + id);
+      }
+      if (attr === 'begin' || attr === 'end') {
+        for (const match of value.matchAll(TIMING_REFERENCE)) addReference('#' + match[2]);
+      }
       if (!CSS_ATTRIBUTES.has(attr)) continue;
       for (const { href } of cssUrlTokens(value)) addReference(href);
     }
@@ -297,6 +303,7 @@ const CSS_ATTRIBUTES = new Set([
   'cursor', 'clip-path', 'mask', 'mask-image', 'shape-inside', 'shape-outside', 'color-profile'
 ]);
 const ID_LIST_ATTRIBUTES = new Set(['aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'aria-flowto', 'aria-details', 'aria-activedescendant']);
+const TIMING_REFERENCE = /(^|;\s*)([^\s.;]+)\./g;
 
 function* svgElements(root: SvgElement): Generator<SvgElement> {
   yield root;
@@ -344,7 +351,7 @@ function scopeSvgInstance(svg: SvgElement, instance: string, previous?: string):
       } else if (ID_LIST_ATTRIBUTES.has(attr.name)) {
         attr.value = attr.value.replace(/\S+/g, (id) => ids.get(id) ?? id);
       } else if (attr.name === 'begin' || attr.name === 'end') {
-        attr.value = attr.value.replace(/(^|;\s*)([^\s.;]+)\./g, (_match, separator, id) => (
+        attr.value = attr.value.replace(TIMING_REFERENCE, (_match, separator, id) => (
           separator + (ids.get(id) ?? id) + '.'
         ));
       }

@@ -196,6 +196,18 @@ Explanation.
     expect(bodyHtml).not.toContain('data-svg-id="source"');
   });
 
+  it('retains accessible names and descriptions referenced by selected SVG parts', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/nested-resources.svg" show="inner"}', { loadSvg });
+    const name = bodyHtml.match(/<title id="([^"]+)" data-svg-id="revenue-title">Revenue<\/title>/)?.[1];
+    const description = bodyHtml.match(/<desc id="([^"]+)" data-svg-id="revenue-desc">Revenue for the current year\.<\/desc>/)?.[1];
+    expect(name).toBeTruthy();
+    expect(description).toBeTruthy();
+    expect(bodyHtml).toContain(`aria-labelledby="${name}"`);
+    expect(bodyHtml).toContain(`aria-describedby="${description}"`);
+    expect(bodyHtml).not.toContain('unselected-artwork');
+  });
+
   it('reports unknown parts, known names and conflicting declarations with the slide and path', () => {
     const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
     const options = { slideId: 'shared-drawing', loadSvg };

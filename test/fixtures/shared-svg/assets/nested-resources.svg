@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120">
   <g id="frame" data-part="outer" transform="translate(10 0)">
+    <title id="revenue-title">Revenue</title>
+    <desc id="revenue-desc">Revenue for the current year.</desc>
     <style>.ink { stroke: rgb(213 56 25); }</style>
     <defs>
       <linearGradient id="base"><stop stop-color="#bb2110"/></linearGradient>
@@ -9,7 +11,7 @@
     </defs>
     <circle class="unselected-artwork" cx="90" cy="90" r="20"/>
     <rect id="source" class="use-source" y="50" width="55" height="35" fill="url(#shade)"/>
-    <rect data-part="inner" class="ink" fill="url(#shade)" clip-path="url(#crop)" width="90" height="50"/>
+    <rect data-part="inner" class="ink" role="img" aria-labelledby="revenue-title" aria-describedby="revenue-desc" fill="url(#shade)" clip-path="url(#crop)" width="90" height="50"/>
     <use data-part="copy" href="#source" x="100"/>
   </g>
   <use data-part="frame-copy" href="#frame" x="110"/>
