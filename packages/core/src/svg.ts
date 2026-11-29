@@ -148,6 +148,10 @@ function partSteps(value: string | undefined, attribute: string): Map<string, nu
 
 const SVG_PAINTED_LEAVES = new Set(['circle', 'ellipse', 'image', 'line', 'path', 'polygon', 'polyline', 'rect', 'use']);
 
+function isPaintedLeaf(node: SvgElement): boolean {
+  return node.namespaceURI === html.NS.SVG && SVG_PAINTED_LEAVES.has(node.tagName);
+}
+
 function projectParts(
   node: SvgElement, inherited: boolean, timings: Map<string, PartTiming>, available: Set<string>,
   scopes: Map<SvgElement, PartScope>, required: Set<SvgElement>, root = false
@@ -156,10 +160,12 @@ function projectParts(
   if (name) available.add(name);
   const timing = name ? timings.get(name) : undefined;
   const included = required.has(node) || (name ? timing !== undefined : inherited);
+  // A retained definition must stay available while a containing part reveals or ends.
+  const permanent = isSvgResource(node) || required.has(node);
   const scope: PartScope = {
     timing,
-    earliest: timing?.step ?? Infinity,
-    latest: timing ? timing.until ?? Infinity : -Infinity
+    earliest: permanent ? 0 : timing?.step ?? Infinity,
+    latest: permanent ? Infinity : timing ? timing.until ?? Infinity : -Infinity
   };
   let hasChild = false;
   for (const child of [...node.childNodes]) {
@@ -178,7 +184,7 @@ function projectParts(
   }
   if (!included && !hasChild) return;
   // Retaining a shape's label must not restore the unselected shape's own geometry.
-  if (!included && node.namespaceURI === html.NS.SVG && SVG_PAINTED_LEAVES.has(node.tagName)) scope.referenceOnly = true;
+  if (!included && isPaintedLeaf(node)) scope.referenceOnly = true;
   node.attrs = node.attrs.filter(({ name: attribute }) => (
     !/^data-build-(?:item|step|until|delay|state|visible)$/.test(attribute) && (!name || timing !== undefined || attribute !== 'data-part')
   ));
@@ -187,6 +193,10 @@ function projectParts(
 }
 
 const SVG_RESOURCE_TAGS = new Set(['defs', 'symbol', 'linearGradient', 'radialGradient', 'pattern', 'clipPath', 'mask', 'filter', 'marker', 'title', 'desc']);
+
+function isSvgResource(node: SvgElement): boolean {
+  return node.namespaceURI === html.NS.SVG && SVG_RESOURCE_TAGS.has(node.tagName);
+}
 
 function referencedResources(
   svg: SvgElement, isSelected: (node: SvgElement, inherited: boolean, root: boolean) => boolean
@@ -202,7 +212,7 @@ function referencedResources(
     pending.push(node);
   }
   function index(node: SvgElement, withinDefinition = false): void {
-    const definition = withinDefinition || (node.namespaceURI === html.NS.SVG && SVG_RESOURCE_TAGS.has(node.tagName));
+    const definition = withinDefinition || isSvgResource(node);
     const id = svgAttribute(node, 'id');
     if (id && node.namespaceURI === html.NS.SVG) targets.set(id, { node, definition });
     // An unlabelled stylesheet can apply to any retained artwork in the drawing.
@@ -295,9 +305,9 @@ function hideReferenceTargets(targets: Set<SvgElement>, scopes?: Map<SvgElement,
 
 function applyPartTiming(node: SvgElement, scopes: Map<SvgElement, PartScope>, inherited?: PartTiming): void {
   const scope = scopes.get(node)!;
-  if (scope.referenceOnly) return;
+  if (scope.referenceOnly || isSvgResource(node)) return;
   const timing = scope.timing ?? inherited;
-  const split = timing && (scope.earliest < timing.step || scope.latest > (timing.until ?? Infinity));
+  const split = timing && !isPaintedLeaf(node) && (scope.earliest < timing.step || scope.latest > (timing.until ?? Infinity));
   if (timing && !split) setPartBuild(node, timing);
   for (const child of [...node.childNodes]) {
     if (defaultTreeAdapter.isElementNode(child)) {
@@ -492,7 +502,7 @@ function removeEndedBuilds(svg: SvgElement): void {
 
   function retain(node: SvgElement, inherited: boolean, withinDefinition = false): boolean {
     const ended = hasBuildEnd(node);
-    const definition = withinDefinition || (node.namespaceURI === html.NS.SVG && SVG_RESOURCE_TAGS.has(node.tagName));
+    const definition = withinDefinition || isSvgResource(node);
     const included = required.has(node) || (inherited && !ended);
     let retained = included;
     for (const child of [...node.childNodes]) {

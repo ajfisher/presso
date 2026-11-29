@@ -182,6 +182,19 @@ Explanation.
     expect(bodyHtml).not.toContain('data-svg-id="unselected-tile-art"');
   });
 
+  it('keeps referenced patterns outside a timed SVG part’s visibility gate', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const slide = renderSlideMarkdown('::svg{src="./assets/inherited-resources.svg" show="panel" until="tiles=1"}', { loadSvg });
+    expect(slide.buildSteps).toBe(1);
+    const group = slide.bodyHtml.match(/<g [^>]*data-part="tiles"[^>]*>/)?.[0];
+    expect(group).toBeTruthy();
+    expect(group).not.toContain('data-build-');
+    expect(slide.bodyHtml).toMatch(/<rect [^>]*data-svg-id="unselected-tile-art"[^>]*data-build-until="1"/);
+    const pattern = slide.bodyHtml.match(/<pattern [^>]*data-svg-id="tile"[^>]*>/)?.[0];
+    expect(pattern).toBeTruthy();
+    expect(pattern).not.toContain('data-build-');
+  });
+
   it('keeps an omitted local use target as nonpainting artwork', () => {
     const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
     const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/nested-resources.svg" show="copy"}', { loadSvg });
@@ -246,7 +259,7 @@ Explanation.
     expect(transcript).toContain(`aria-describedby="${id('detail')}"`);
     expect(transcript).toContain(`href="#${id('source')}"`);
     expect(transcript).toContain('#' + id('shade'));
-    expect(transcript).toContain('<defs><g data-part="intro"');
+    expect(transcript).toMatch(/<defs><rect [^>]*data-svg-id="source"/);
     expect(id('standalone-title')).toBeTruthy();
     expect(transcript).toContain(`aria-labelledby="${id('standalone-title')}"`);
     expect(transcript).toMatch(/<defs><rect [^>]*data-svg-id="old-shape"/);
