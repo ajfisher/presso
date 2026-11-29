@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitRelativeCssUrls } from './css-urls.js';
+import { splitRelativeCssUrls } from '@ajfisher/presso-core';
 import type { Deck } from '@ajfisher/presso-core';
 import { readRuntimeAsset, renderPage, renderTranscriptMarkdown, type RenderMode } from './index.js';
 

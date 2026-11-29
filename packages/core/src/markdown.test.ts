@@ -17,9 +17,9 @@ describe('markdown rendering', () => {
     expect(output).toContain('xlink:href="#svg-test-line"');
     const roundTrip = parseFragment(output).childNodes.find(defaultTreeAdapter.isElementNode)!;
     expect(roundTrip.childNodes.filter(defaultTreeAdapter.isElementNode).map(({ tagName }) => tagName)).toEqual([
-      'defs', 'title', 'circle', 'image', 'use', 'circle', 'script'
+      'defs', 'style', 'title', 'circle', 'image', 'use', 'rect', 'circle', 'script'
     ]);
-    const shape = roundTrip.childNodes.filter(defaultTreeAdapter.isElementNode)[2];
+    const shape = roundTrip.childNodes.filter(defaultTreeAdapter.isElementNode)[3];
     expect(shape?.childNodes).toEqual([]);
   });
 
@@ -34,9 +34,14 @@ After **the diagram**.`, { slideId: 'diagram', loadSvg });
       class: 'authored-diagram diagram', viewBox: '0 0 240 120', role: 'img', 'aria-label': 'Proof diagram'
     });
     expect(svg!.attrs.some(({ name }) => name === 'width' || name === 'height')).toBe(false);
-    expect(slide.bodyHtml).not.toMatch(/<\?xml|<!DOCTYPE|<script|onload=|presso-svg-[\da-f-]+/i);
+    expect(slide.bodyHtml).not.toMatch(/<\?xml|<!DOCTYPE|<script|onload=|<!--presso-svg-/i);
     expect(slide.bodyHtml).toContain('pathLength="100"');
-    expect(slide.bodyHtml).toContain('xlink:href="#svg-test-line"');
+    const lineId = slide.bodyHtml.match(/id="([^"]+)"[^>]* data-svg-id="svg-test-line"/)?.[1];
+    expect(lineId).toBeTruthy();
+    expect(slide.bodyHtml).toContain('xlink:href="#' + lineId + '"');
+    expect(slide.bodyHtml).toContain('assets/palette.svg#shade');
+    expect(slide.bodyHtml).toContain('assets/palette.svg#fx');
+    expect(slide.bodyHtml).toContain('assets/extra.css');
     expect(slide.bodyHtml).toContain('href="assets/tiny.svg?palette=base#mark"');
     expect(slide.bodyHtml).toContain('<p>After <strong>the diagram</strong>.</p>');
     expect(slide.buildSteps).toBe(2);

@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { renderFinalBuild, type Deck, type DeckSize, type NotesPublicPolicy, type Slide, type SlideBackground, type SlideBackgroundOverlay } from '@ajfisher/presso-core';
-import { splitRelativeCssUrls, type CssUrlPart } from './css-urls.js';
+import { renderFinalBuild, rewriteInlineSvgCssUrls, splitRelativeCssUrls, type CssUrlPart, type Deck, type DeckSize, type NotesPublicPolicy, type Slide, type SlideBackground, type SlideBackgroundOverlay } from '@ajfisher/presso-core';
 export { renderTranscriptMarkdown, resolveTranscriptProfile, TRANSCRIPT_PROFILES, type TranscriptMarkdownOptions, type TranscriptProfile } from './transcript.js';
 
 export type RenderMode =
@@ -517,7 +516,8 @@ function normalizeCssAssetHref(value: string): string {
 }
 
 function rewriteRelativeHtml(html: string, prefix: string): string {
-  return rewriteSrcset(html, prefix).replace(/\b(src|href)=(["'])(.*?)\2/gi, (match, attr: string, quote: string, value: string) => {
+  const withSvgUrls = prefix ? rewriteInlineSvgCssUrls(html, (url) => normalizeHref(url, prefix)) : html;
+  return rewriteSrcset(withSvgUrls, prefix).replace(/\b(src|href)=(["'])(.*?)\2/gi, (match, attr: string, quote: string, value: string) => {
     if (!value) return match;
     return `${attr}=${quote}${normalizeHref(value, prefix)}${quote}`;
   });

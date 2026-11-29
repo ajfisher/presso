@@ -665,7 +665,10 @@ builds using `data-build-item` and `data-build-step` inside the file.
 Print, PDF and transcripts include the finished drawing. A missing file
 stops the build and identifies the slide and path.
 
-SVG resource links are resolved from the drawing's directory. For a
+SVG resource links are resolved from the drawing's directory. Each
+inline drawing gets unique IDs for its gradients, masks and local
+references. Target elements by classes or by their original ID in
+`data-svg-id` when writing a deck theme. For a
 standalone Markdown transcript, give the SVG its own fill and stroke
 defaults and use a Markdown renderer that permits inline SVG.
 

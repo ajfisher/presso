@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <linearGradient id="shade"><stop stop-color="#49326b"/></linearGradient>
+  <filter id="fx"><feGaussianBlur stdDeviation="0.1"/></filter>
+</svg>

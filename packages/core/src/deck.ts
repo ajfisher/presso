@@ -120,7 +120,7 @@ function buildSlide(content: string, filePath: string, rootDir: string, index: n
   const parsed = matter(content);
   const metadata = parsed.data as Record<string, unknown>;
   const id = String(metadata.id ?? slugify(path.basename(filePath, path.extname(filePath)).replace(/^\d+-?/, '')));
-  const rendered = renderSlideMarkdown(parsed.content, { slideId: id, loadSvg });
+  const rendered = renderSlideMarkdown(parsed.content, { slideId: id, slideIndex: index, loadSvg });
   const sourcePath = toPosixPath(path.relative(rootDir, filePath));
   const title = getTitle(metadata, rendered.bodyMarkdown, filePath);
   const classes = metadata.class === undefined

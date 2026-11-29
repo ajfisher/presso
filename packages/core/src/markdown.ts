@@ -32,6 +32,7 @@ export interface RenderMarkdownOptions {
 
 export interface RenderSlideMarkdownOptions {
   slideId?: string;
+  slideIndex?: number;
   loadSvg?: LoadSvg;
 }
 
@@ -58,7 +59,7 @@ export function renderSlideMarkdown(markdown: string, options: RenderSlideMarkdo
   const context: RenderContext = { buildSteps: 0, slideId: options.slideId };
   if (bodyMarkdown.includes('::svg')) {
     context.svgMarkup = new Map();
-    context.parser = createSlideParser(context, options.loadSvg);
+    context.parser = createSlideParser(context, options.slideIndex ?? 0, options.loadSvg);
   }
   const preparedHtml = renderMarkdownInternal(bodyMarkdown, { breaks: true }, context, true);
   const bodyHtml = context.svgMarkup?.size
@@ -75,7 +76,7 @@ export function renderSlideMarkdown(markdown: string, options: RenderSlideMarkdo
   };
 }
 
-function createSlideParser(context: RenderContext, loadSvg?: LoadSvg): Marked {
+function createSlideParser(context: RenderContext, slideIndex: number, loadSvg?: LoadSvg): Marked {
   return new Marked({ gfm: true, extensions: [{
     name: 'pressoSvg',
     level: 'block',
@@ -91,7 +92,7 @@ function createSlideParser(context: RenderContext, loadSvg?: LoadSvg): Marked {
       try {
         if (!loadSvg) throw new Error('A deck root is required to read SVG files.');
         const svg = loadSvg(source);
-        configureInlineSvg(svg, attrs, source);
+        configureInlineSvg(svg, attrs, source, 'presso-svg-' + slideIndex + '-' + context.svgMarkup!.size);
         if (context.insideBuildGroup) {
           if (svg.attrs.some(({ name }) => name === 'data-build-item')) clearBuildAttributes(svg, context);
           for (const item of collectBuildItems(svg)) clearBuildAttributes(item, context);

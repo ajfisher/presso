@@ -890,6 +890,15 @@ vars:
         expect(await drawing.locator('image').getAttribute('href')).toBe(`${origin === devServer.origin ? '/' : ''}assets/tiny.svg?palette=base#mark`);
         expect(await drawing.locator('.dot').evaluate((item) => getComputedStyle(item).fill)).toBe('rgb(21, 123, 97)');
         expect(await page.evaluate(() => Reflect.has(window, 'svgScriptRan'))).toBe(false);
+        expect(await drawing.locator('.end').evaluate((item) => getComputedStyle(item).stroke)).toBe('rgb(33, 44, 55)');
+        const paints = await page.locator('svg [data-svg-id="paint0"]').evaluateAll((gradients) => gradients.map((gradient) => ({
+          id: gradient.id,
+          color: gradient.querySelector('stop')?.getAttribute('stop-color'),
+          fill: gradient.closest('svg')?.querySelector('circle[fill*="url"]')?.getAttribute('fill')
+        })));
+        expect(paints.map(({ color }) => color)).toEqual(['#157b61', '#b91716']);
+        expect(new Set(paints.map(({ id }) => id)).size).toBe(2);
+        for (const { id, fill } of paints) expect(fill).toContain('#' + id);
         const visibility = () => drawing.locator('[data-build-item]').evaluateAll((items) => (
           items.map((item) => getComputedStyle(item).visibility)
         ));
@@ -913,7 +922,13 @@ vars:
       }
       for (const route of ['/print/slides/', '/print/handout/', '/transcript/']) {
         await page.goto(`${staticServer.origin}${route}`);
-        expect(await page.locator('svg.diagram').locator('.end').evaluate((item) => getComputedStyle(item).visibility)).toBe('visible');
+        const printed = page.locator('svg.diagram');
+        expect(await printed.locator('.end').evaluate((item) => getComputedStyle(item).visibility)).toBe('visible');
+        const prefix = route.startsWith('/print/') ? '../../' : '../';
+        expect(await printed.locator('.external').getAttribute('fill')).toContain(prefix + 'assets/palette.svg#shade');
+        const stylesheet = await printed.locator('style').textContent();
+        expect(stylesheet).toContain(prefix + 'assets/palette.svg#fx');
+        expect(stylesheet).toContain(prefix + 'assets/extra.css');
       }
       const transcript = await fs.readFile(path.join(output, 'transcript.md'), 'utf8');
       expect(transcript).toContain('class="authored-diagram diagram"');
