@@ -195,6 +195,17 @@ Explanation.
     expect(pattern).not.toContain('data-build-');
   });
 
+  it('applies explicit build ranges to SVG parts inside shared definitions', () => {
+    const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
+    const slide = renderSlideMarkdown(
+      '::svg{src="./assets/timed-definitions.svg" steps="detail=1" until="detail=2"}', { loadSvg }
+    );
+    expect(slide.buildSteps).toBe(2);
+    expect(slide.bodyHtml.match(/data-presso-svg-resource-build="" data-build-step="1" data-build-until="2"/g)).toHaveLength(2);
+    expect(slide.bodyHtml).toContain('<defs>');
+    expect(slide.bodyHtml).not.toMatch(/<pattern [^>]*data-build-/);
+  });
+
   it('keeps an omitted local use target as nonpainting artwork', () => {
     const loadSvg = createSvgLoader(fileURLToPath(sharedSvgFixture));
     const { bodyHtml } = renderSlideMarkdown('::svg{src="./assets/nested-resources.svg" show="copy"}', { loadSvg });

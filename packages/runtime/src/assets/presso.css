@@ -454,6 +454,8 @@
     }
   }
 
+  /* A local SVG use can match this rule inside its browser-managed shadow tree. */
+  [data-presso-svg-resource-build][data-build-visible="false"],
   body[data-mode="deck"] .presso-slide[data-build-current-step] [data-build-visible="false"],
   body[data-mode="embed"] .presso-slide[data-build-current-step] [data-build-visible="false"],
   body[data-mode="presenter"] .presso-slide[data-build-current-step] [data-build-visible="false"] {

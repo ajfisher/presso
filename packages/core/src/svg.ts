@@ -303,20 +303,24 @@ function hideReferenceTargets(targets: Set<SvgElement>, scopes?: Map<SvgElement,
   }
 }
 
-function applyPartTiming(node: SvgElement, scopes: Map<SvgElement, PartScope>, inherited?: PartTiming): void {
+function applyPartTiming(
+  node: SvgElement, scopes: Map<SvgElement, PartScope>, inherited?: PartTiming, withinDefinition = false
+): void {
   const scope = scopes.get(node)!;
-  if (scope.referenceOnly || isSvgResource(node)) return;
-  const timing = scope.timing ?? inherited;
-  const split = timing && !isPaintedLeaf(node) && (scope.earliest < timing.step || scope.latest > (timing.until ?? Infinity));
-  if (timing && !split) setPartBuild(node, timing);
+  const definition = scope.referenceOnly || isSvgResource(node);
+  const timing = scope.timing ?? (definition ? undefined : inherited);
+  const split = timing && (definition || (
+    !isPaintedLeaf(node) && (scope.earliest < timing.step || scope.latest > (timing.until ?? Infinity))
+  ));
+  if (timing && !split) setPartBuild(node, timing, withinDefinition);
   for (const child of [...node.childNodes]) {
     if (defaultTreeAdapter.isElementNode(child)) {
-      applyPartTiming(child, scopes, split ? timing : undefined);
+      applyPartTiming(child, scopes, split ? timing : undefined, withinDefinition || definition);
     } else if (split && defaultTreeAdapter.isTextNode(child) && child.value.trim() &&
       node.namespaceURI === html.NS.SVG && ['text', 'tspan', 'textPath'].includes(node.tagName)) {
       // A nested part can keep its own timing while the text around it follows the enclosing part.
       const span = defaultTreeAdapter.createElement('tspan', html.NS.SVG, []);
-      setPartBuild(span, timing);
+      setPartBuild(span, timing, withinDefinition);
       defaultTreeAdapter.insertBefore(node, span, child);
       defaultTreeAdapter.detachNode(child);
       defaultTreeAdapter.appendChild(span, child);
@@ -324,9 +328,10 @@ function applyPartTiming(node: SvgElement, scopes: Map<SvgElement, PartScope>, i
   }
 }
 
-function setPartBuild(node: SvgElement, timing: PartTiming): void {
+function setPartBuild(node: SvgElement, timing: PartTiming, withinDefinition: boolean): void {
   if (timing.step === 0 && timing.until === undefined) return;
   setSvgAttribute(node, 'data-build-item', '');
+  if (withinDefinition) setSvgAttribute(node, 'data-presso-svg-resource-build', '');
   if (timing.step) setSvgAttribute(node, 'data-build-step', String(timing.step));
   if (timing.until !== undefined) setSvgAttribute(node, 'data-build-until', String(timing.until));
 }
