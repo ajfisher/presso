@@ -548,6 +548,48 @@ fragment:
 :::
 ```
 
+Use `as="group"` to reveal a fragment and its contents on one click. Add
+`stagger` to space the arrivals of its direct children. When the group is a
+single list, the delay applies to each top-level list item. The first item
+appears immediately unless the group itself has a delay.
+
+```markdown
+:::fragment{as="group" stagger="1.5s"}
+- Why the system exists
+- What is already decided
+- What must stay consistent
+:::
+```
+
+Groups without an explicit `stagger` use `--presso-build-stagger` from the
+slide or `:root`, with a default of `0s`. An explicit stagger takes precedence.
+`stagger` is only valid with `as="group"`.
+
+The group sets one build boundary for everything inside it. To time or end
+the group as a whole, put `delay` or `until` on the fragment.
+
+Use `delay` to offset the arrival of each item a fragment creates. For a
+group, this offsets the whole sequence. On hand-written build items, use
+`data-build-delay` directly.
+
+```markdown
+:::fragment{delay="1.3s"}
+Show the result after the explanation.
+:::
+```
+
+```html
+<svg viewBox="0 0 240 80">
+  <text x="10" y="25" data-build-item data-build-step="2">New commit</text>
+  <text x="10" y="60" data-build-item data-build-step="2" data-build-delay="1.3s">Review</text>
+</svg>
+```
+
+Times use non-negative seconds or milliseconds such as `1.5s` or `400ms`.
+Delays and stagger never add steps. Going back hides items immediately. In
+the presenter view, print and reduced-motion sessions, the whole step appears
+together.
+
 Use `until` to hide a fragment's items from that step onward. Here the status
 appears at step 1 and disappears at step 3.
 

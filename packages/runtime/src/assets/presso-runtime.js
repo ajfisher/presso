@@ -658,6 +658,7 @@
     slide.style.setProperty(buildStepProperty, String(step));
     slide.querySelectorAll(buildItemSelector).forEach((item) => {
       if (!authoredBuildStates.has(item)) authoredBuildStates.set(item, item.getAttribute('data-build-state'));
+      if (item.dataset.buildDelay !== undefined) item.style.setProperty('--presso-build-delay', item.dataset.buildDelay);
       const start = buildStepValue(item.dataset.buildStep);
       const until = buildStepValue(item.dataset.buildUntil);
       let state = 'shown';

@@ -533,6 +533,110 @@ body:is([data-mode^="print-"], [data-mode="transcript"]) [data-build-until] { vi
     }
   }, 30000);
 
+  it('staggers a group and a hand-written arrival on one click only when motion is on', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-group-reveals-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'theme.css'), ':root { --presso-build-stagger: 600ms; }\n');
+    await fs.writeFile(path.join(deck, 'slides/001-list.md'), `# Staggered list
+
+<p id="on-arrival" data-build-item data-build-delay="450ms">Slide arrival</p>
+
+:::fragment{as="group" stagger="450ms"}
+- First
+- Second
+- Third
+:::
+
+<svg width="100" height="100" viewBox="0 0 100 100">
+<circle id="delayed" data-build-item data-build-step="1" data-build-delay="700ms" cx="50" cy="50" r="30"/>
+</svg>
+
+<p data-build-item data-build-step="2">Follow-up</p>
+`);
+    await fs.writeFile(path.join(deck, 'slides/002-theme.md'), `# Themed stagger
+
+:::fragment{as="group"}
+First paragraph.
+
+Second paragraph.
+:::
+`);
+    const staticServer = await serveStatic(await buildStatic(deck));
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ reducedMotion: 'no-preference' });
+      const group = page.locator('.presso-slide.is-active [data-build-group] li');
+      const delayed = page.locator('#delayed');
+      const arrival = page.locator('#on-arrival');
+      const itemVisibilities = () => group.evaluateAll((items) => items.map((item) => getComputedStyle(item).visibility));
+      await page.goto(staticServer.origin, { waitUntil: 'domcontentloaded' });
+      await expectCurrentBuildStep(page, 0);
+      expect(await itemVisibilities()).toEqual(['hidden', 'hidden', 'hidden']);
+      expect(await arrival.isVisible()).toBe(false);
+      await arrival.waitFor({ state: 'visible', timeout: 3000 });
+
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      expect(await itemVisibilities()).toEqual(['visible', 'hidden', 'hidden']);
+      expect(await delayed.evaluate((item) => getComputedStyle(item).visibility)).toBe('hidden');
+      await group.nth(1).waitFor({ state: 'visible', timeout: 3000 });
+      expect(await group.nth(2).isVisible()).toBe(false);
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 2);
+      expect(await group.nth(2).isVisible()).toBe(false);
+      await delayed.waitFor({ state: 'visible', timeout: 3000 });
+      await group.nth(2).waitFor({ state: 'visible', timeout: 3000 });
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('ArrowLeft');
+      await expectCurrentBuildStep(page, 0);
+      expect(await itemVisibilities()).toEqual(['hidden', 'hidden', 'hidden']);
+      expect(await delayed.isVisible()).toBe(false);
+
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      expect(await group.nth(2).isVisible()).toBe(false);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      expect(await itemVisibilities()).toEqual(['visible', 'visible', 'visible']);
+      expect(await delayed.isVisible()).toBe(true);
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentSlide(page, 1);
+
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.locator('body[data-motion="on"]').waitFor({ state: 'attached' });
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      const themed = page.locator('.presso-slide.is-active [data-build-group-child]').nth(1);
+      expect(await themed.evaluate((item) => getComputedStyle(item).transitionDelay)).toBe('0.6s, 0.6s');
+      await page.locator('.presso-slide.is-active').evaluate((slide) => {
+        (slide as HTMLElement).style.setProperty('--presso-build-stagger', '750ms');
+      });
+      expect(await themed.evaluate((item) => getComputedStyle(item).transitionDelay)).toBe('0.75s, 0.75s');
+
+      await page.goto(`${staticServer.origin}/presenter/`, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(page, 0);
+      await page.locator('button[data-action="next"]').click();
+      await expectCurrentBuildStep(page, 1);
+      expect(await itemVisibilities()).toEqual(['visible', 'visible', 'visible']);
+      expect(await delayed.isVisible()).toBe(true);
+
+      await page.goto(`${staticServer.origin}/print/slides/`);
+      expect(await page.locator('[data-slide-index="0"] [data-build-group] li').evaluateAll((items) => (
+        items.map((item) => getComputedStyle(item).visibility)
+      ))).toEqual(['visible', 'visible', 'visible']);
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await staticServer.close();
+      }
+    }
+  }, 30000);
+
   it('syncs controller state with the deck and presenter over the dev server', async () => {
     const devServer = await startDevServer();
     const playwright = await import('playwright');

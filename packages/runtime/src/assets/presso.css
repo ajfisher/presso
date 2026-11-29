@@ -401,6 +401,56 @@
     transition: opacity .18s ease;
   }
 
+  body .presso-slide[data-build-current-step] :is([data-build-group-child], [data-build-item][data-build-delay]) {
+    transition: none;
+  }
+
+  .presso-slide[data-build-current-step] [data-build-group][data-build-visible="false"] {
+    > [data-build-group-child],
+    > :is(ol, ul) > [data-build-group-child] {
+      visibility: hidden;
+      opacity: 0;
+    }
+  }
+
+  body[data-motion="on"] .presso-slide[data-build-current-step] {
+    [data-build-item][data-build-delay][data-build-visible="true"]:not([data-build-group]) {
+      transition: visibility 0s var(--presso-build-delay), opacity .18s ease var(--presso-build-delay);
+
+      @starting-style {
+        &:is([data-build-state="current"], [data-build-current-step="0"] [data-build-state="shown"]) {
+          visibility: hidden;
+          opacity: 0;
+        }
+      }
+    }
+
+    [data-build-group][data-build-visible="true"] {
+      --presso-build-group-delay: 0s;
+
+      &[data-build-delay] {
+        --presso-build-group-delay: var(--presso-build-delay);
+      }
+
+      > [data-build-group-child],
+      > :is(ol, ul) > [data-build-group-child] {
+        --presso-build-delay: calc(var(--presso-build-order, 0) * var(--presso-build-stagger, 0s));
+        --presso-build-arrival-delay: calc(var(--presso-build-group-delay) + var(--presso-build-delay));
+        transition: visibility 0s var(--presso-build-arrival-delay), opacity .18s ease var(--presso-build-arrival-delay);
+      }
+
+      &[data-build-state="current"] {
+        @starting-style {
+          > [data-build-group-child],
+          > :is(ol, ul) > [data-build-group-child] {
+            visibility: hidden;
+            opacity: 0;
+          }
+        }
+      }
+    }
+  }
+
   body[data-mode="deck"] .presso-slide[data-build-current-step] [data-build-visible="false"],
   body[data-mode="embed"] .presso-slide[data-build-current-step] [data-build-visible="false"],
   body[data-mode="presenter"] .presso-slide[data-build-current-step] [data-build-visible="false"] {

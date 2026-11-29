@@ -184,6 +184,86 @@ Third paragraph
     expect(rendered.bodyHtml).toContain('<p data-build-item data-build-step="3" data-build-until="4">Third paragraph</p>');
   });
 
+  it('uses one build step for a staggered list and spreads it across top-level items', () => {
+    const rendered = renderSlideMarkdown(`:::fragment{as="group" stagger="1.5s"}
+- Why the system exists
+  - A nested point
+- What is already decided
+- What must stay consistent
+:::
+
+:::fragment
+Next step.
+:::`);
+
+    expect(rendered.buildSteps).toBe(2);
+    expect(rendered.bodyHtml).toContain('data-build-item data-build-step="1" data-build-group');
+    expect(rendered.bodyHtml).toContain('<li style="--presso-build-delay: 0s" data-build-group-child="">Why the system exists');
+    expect(rendered.bodyHtml).toContain('<li>A nested point</li>');
+    expect(rendered.bodyHtml).toContain('<li style="--presso-build-delay: 1.5s" data-build-group-child="">What is already decided</li>');
+    expect(rendered.bodyHtml).toContain('<li style="--presso-build-delay: 3s" data-build-group-child="">What must stay consistent</li>');
+    expect(rendered.bodyHtml).toContain('<p data-build-item data-build-step="2">Next step.</p>');
+  });
+
+  it('keeps fragment delays separate from step counting and range ends', () => {
+    const rendered = renderSlideMarkdown(`:::fragment{delay="1.3s" until="3"}
+First.
+
+- Second.
+:::
+
+:::fragment{as="group" delay="400ms"}
+Last.
+:::`);
+
+    expect(rendered.buildSteps).toBe(3);
+    expect(rendered.bodyHtml).toContain('<p data-build-item data-build-step="1" data-build-until="3" data-build-delay="1.3s">First.</p>');
+    expect(rendered.bodyHtml).toContain('<li data-build-item data-build-step="2" data-build-until="3" data-build-delay="1.3s">Second.</li>');
+    expect(rendered.bodyHtml).toContain('data-build-step="3" data-build-delay="400ms" data-build-group');
+    expect(rendered.bodyHtml).toContain('<p style="--presso-build-order: 0" data-build-group-child="">Last.</p>');
+  });
+
+  it('uses the group boundary for hand-written build items inside it', () => {
+    const rendered = renderSlideMarkdown(`:::fragment{as="group"}
+<div class="diagram"><p data-build-item data-build-step="3" data-build-until="5">Included</p></div>
+:::`);
+
+    expect(rendered.buildSteps).toBe(1);
+    expect(rendered.bodyHtml).toContain('<p>Included</p>');
+    expect(rendered.bodyHtml.match(/data-build-item/g)).toHaveLength(1);
+  });
+
+  it('preserves a fenced example of invalid fragment syntax', () => {
+    const rendered = renderSlideMarkdown(`# Example
+
+:::columns
+:::column
+\`\`\`markdown
+:::fragment{stagger="1s"}
+This example is invalid.
+:::
+\`\`\`
+:::
+:::
+
+:::fragment{as="group"}
+Actual step.
+:::`);
+
+    expect(rendered.buildSteps).toBe(1);
+    expect(rendered.bodyHtml).toContain(':::fragment{stagger=&quot;1s&quot;}');
+    expect(rendered.bodyHtml).toContain('<div class="presso-columns"');
+  });
+
+  it.each([
+    [':::fragment{stagger="1s"}\nInvalid\n:::', /stagger requires as="group" on slide "agenda"/],
+    [':::fragment{as="group" stagger="2"}\nInvalid\n:::', /stagger "2" on slide "agenda"/],
+    [':::fragment{delay="-2s"}\nInvalid\n:::', /delay "-2s" on slide "agenda"/],
+    ['<p data-build-item data-build-step="1" data-build-delay="4px">Invalid</p>', /data-build-delay "4px" on slide "agenda"/]
+  ])('names the slide when a build time is invalid (%#)', (markdown, message) => {
+    expect(() => renderSlideMarkdown(markdown, { slideId: 'agenda' })).toThrow(message);
+  });
+
   it.each([
     ['columns', '<p data-build-item data-build-step="3">Column group</p>'],
     ['column', '<p data-build-item data-build-step="3">First column</p>'],

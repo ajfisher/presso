@@ -6,6 +6,8 @@ const INLINE_DIRECTIVE_RE = /^::([a-zA-Z][\w-]*)(\{[^}]*\})?\s*$/gm;
 const CONTAINER_DIRECTIVES = new Set(['columns', 'column', 'logos', 'quote-image', 'fragment']);
 const CONTAINER_DIRECTIVE_OPEN_RE = /^:::([a-zA-Z][\w-]*)(\{[^}]*\})?\s*$/;
 const CONTAINER_DIRECTIVE_CLOSE_RE = /^:::\s*$/;
+const TIMED_FRAGMENT_RE = /^:::fragment\{[^\n]*(?:as="group"|stagger=|delay=)/m;
+const BUILD_ITEM_ATTRIBUTES = new Set(['data-build-item', 'data-build-step', 'data-build-until', 'data-build-delay', 'data-build-state', 'data-build-visible']);
 
 marked.use({
   gfm: true
@@ -23,8 +25,13 @@ export interface RenderMarkdownOptions {
   breaks?: boolean;
 }
 
+export interface RenderSlideMarkdownOptions {
+  slideId?: string;
+}
+
 interface RenderContext {
   buildSteps: number;
+  slideId?: string;
 }
 
 interface MarkdownToken {
@@ -37,22 +44,24 @@ interface ContainerDirective {
   attrs: Record<string, string>;
 }
 
-export function renderSlideMarkdown(markdown: string): RenderedMarkdown {
+export function renderSlideMarkdown(markdown: string, options: RenderSlideMarkdownOptions = {}): RenderedMarkdown {
   const { bodyMarkdown, notesMarkdown } = extractNotes(markdown);
-  const context: RenderContext = { buildSteps: 0 };
+  const context: RenderContext = { buildSteps: 0, slideId: options.slideId };
   const bodyHtml = renderMarkdownInternal(bodyMarkdown, { breaks: true }, context, true);
   return {
     bodyMarkdown: bodyMarkdown.trim(),
     bodyHtml,
-    buildSteps: Math.max(context.buildSteps, highestBuildStep(bodyHtml)),
+    buildSteps: Math.max(context.buildSteps, highestBuildStep(bodyHtml, context)),
     notesMarkdown: notesMarkdown.trim(),
     notesHtml: renderMarkdown(notesMarkdown, { breaks: false })
   };
 }
 
-function highestBuildStep(bodyHtml: string): number {
+function highestBuildStep(bodyHtml: string, context: RenderContext): number {
   if (!/data-build-item/i.test(bodyHtml)) return 0;
-  return highestItemStep(collectBuildItems(parseSlideBody(bodyHtml)));
+  const items = collectBuildItems(parseSlideBody(bodyHtml));
+  for (const item of items) validateBuildDelay(item, context);
+  return highestItemStep(items);
 }
 
 type BuildItem = DefaultTreeAdapterTypes.Element;
@@ -172,18 +181,34 @@ function transformDirectives(markdown: string, options: Required<RenderMarkdownO
 export function stripContainerDirectives(markdown: string): string {
   if (!markdown.trim()) return '';
   const lines = markdown.split(/\r?\n/);
-  return stripDirectiveRange(lines, 0, lines.length).trim();
+  return stripDirectiveRange(lines, 0, lines.length, timedFragmentExampleLines(lines)).trim();
 }
 
 function transformContainerDirectives(markdown: string, options: Required<RenderMarkdownOptions>, context?: RenderContext, collectBuilds = false): string {
   const lines = markdown.split(/\r?\n/);
-  return transformDirectiveRange(lines, 0, lines.length, options, context, collectBuilds);
+  return transformDirectiveRange(lines, 0, lines.length, timedFragmentExampleLines(lines), options, context, collectBuilds);
+}
+
+function timedFragmentExampleLines(lines: string[]): Set<number> {
+  const protectedLines = new Set<number>();
+  if (!lines.some((line) => TIMED_FRAGMENT_RE.test(line))) return protectedLines;
+  let line = 0;
+  for (const token of marked.lexer(lines.join('\n'), { gfm: true })) {
+    const lineBreaks = token.raw.split('\n').length - 1;
+    if (token.type === 'code' && TIMED_FRAGMENT_RE.test(token.raw)) {
+      const end = line + lineBreaks + (token.raw.endsWith('\n') ? 0 : 1);
+      for (let index = line; index < end; index++) protectedLines.add(index);
+    }
+    line += lineBreaks;
+  }
+  return protectedLines;
 }
 
 function transformDirectiveRange(
   lines: string[],
   start: number,
   end: number,
+  protectedLines: ReadonlySet<number>,
   options: Required<RenderMarkdownOptions>,
   context?: RenderContext,
   collectBuilds = false
@@ -191,9 +216,9 @@ function transformDirectiveRange(
   const output: string[] = [];
   let index = start;
   while (index < end) {
-    const directive = containerDirective(lines[index] ?? '');
+    const directive = protectedLines.has(index) ? undefined : containerDirective(lines[index] ?? '');
     if (directive) {
-      const block = readDirectiveBlock(lines, index + 1, end);
+      const block = readDirectiveBlock(lines, index + 1, end, protectedLines);
       if (block) {
         output.push(renderContainerDirective(directive.name, directive.attrs, block.content.join('\n'), options, context, collectBuilds));
         index = block.nextIndex;
@@ -206,15 +231,15 @@ function transformDirectiveRange(
   return output.join('\n');
 }
 
-function stripDirectiveRange(lines: string[], start: number, end: number): string {
+function stripDirectiveRange(lines: string[], start: number, end: number, protectedLines: ReadonlySet<number>): string {
   const output: string[] = [];
   let index = start;
   while (index < end) {
-    const directive = containerDirective(lines[index] ?? '');
+    const directive = protectedLines.has(index) ? undefined : containerDirective(lines[index] ?? '');
     if (directive) {
-      const block = readDirectiveBlock(lines, index + 1, end);
+      const block = readDirectiveBlock(lines, index + 1, end, protectedLines);
       if (block) {
-        const content = stripDirectiveRange(block.content, 0, block.content.length).trim();
+        const content = stripDirectiveRange(lines, index + 1, block.nextIndex - 1, protectedLines).trim();
         if (content) output.push(content);
         index = block.nextIndex;
         continue;
@@ -226,9 +251,10 @@ function stripDirectiveRange(lines: string[], start: number, end: number): strin
   return output.join('\n');
 }
 
-function readDirectiveBlock(lines: string[], start: number, end: number): { content: string[]; nextIndex: number } | undefined {
+function readDirectiveBlock(lines: string[], start: number, end: number, protectedLines: ReadonlySet<number>): { content: string[]; nextIndex: number } | undefined {
   let depth = 0;
   for (let index = start; index < end; index += 1) {
+    if (protectedLines.has(index)) continue;
     if (containerDirective(lines[index] ?? '')) {
       depth += 1;
       continue;
@@ -266,8 +292,11 @@ function renderContainerDirective(
   context?: RenderContext,
   collectBuilds = false
 ): string {
-  if (name === 'fragment' && collectBuilds && context) {
-    return renderBuildFragment(content, attrs, options, context);
+  if (name === 'fragment' && context) {
+    if (attrs.stagger !== undefined && attrs.as !== 'group') {
+      throw new Error(`Build stagger requires as="group"${slideLabel(context)}.`);
+    }
+    if (collectBuilds) return renderBuildFragment(content, attrs, options, context);
   }
   const html = renderMarkdownInternal(content.trim(), options, context, collectBuilds);
   if (name === 'column') {
@@ -282,11 +311,60 @@ function renderBuildFragment(
   options: Required<RenderMarkdownOptions>,
   context: RenderContext
 ): string {
+  if (attrs.delay !== undefined) readBuildTime(attrs.delay, 'delay', context);
+  const until = attrs.until === undefined ? '' : ` data-build-until="${escapeHtml(attrs.until)}"`;
+  const delay = attrs.delay === undefined ? '' : ` data-build-delay="${escapeHtml(attrs.delay.trim())}"`;
+  const itemAttrs = until + delay;
+  const wrapper = `<div${classAttr('presso-fragment', attrs)} data-directive="fragment"`;
+  if (attrs.as === 'group') {
+    const step = nextBuildStep(context);
+    const stagger = attrs.stagger === undefined ? undefined : readBuildTime(attrs.stagger, 'stagger', context);
+    const body = parseSlideBody(renderMarkdownInternal(content.trim(), options, context));
+    for (const item of collectBuildItems(body)) {
+      validateBuildDelay(item, context);
+      item.attrs = item.attrs.filter(({ name }) => !BUILD_ITEM_ATTRIBUTES.has(name));
+    }
+    markGroupChildren(body, stagger);
+    return `${wrapper}${buildItemAttrs(step, itemAttrs)} data-build-group>${serialize(body)}</div>`;
+  }
   const prepared = transformDirectives(content.trim(), options, context, false);
   const tokens = buildTokens(prepared);
-  const until = attrs.until === undefined ? '' : ` data-build-until="${escapeHtml(attrs.until)}"`;
-  const html = tokens.map((token) => renderBuildToken(token, options, context, until)).join('\n');
-  return `<div${classAttr('presso-fragment', attrs)} data-directive="fragment">${html}</div>`;
+  const html = tokens.map((token) => renderBuildToken(token, options, context, itemAttrs)).join('\n');
+  return `${wrapper}>${html}</div>`;
+}
+
+function markGroupChildren(body: DefaultTreeAdapterTypes.DocumentFragment, stagger?: { value: number; unit: string }): void {
+  const elements = body.childNodes.filter(defaultTreeAdapter.isElementNode);
+  const first = elements[0];
+  const children = elements.length === 1 && first && (first.tagName === 'ol' || first.tagName === 'ul')
+    ? first.childNodes.filter(defaultTreeAdapter.isElementNode).filter((element) => element.tagName === 'li')
+    : elements;
+  for (const [index, child] of children.entries()) {
+    const declaration = stagger
+      ? `--presso-build-delay: ${stagger.value * index}${stagger.unit}`
+      : `--presso-build-order: ${index}`;
+    const style = child.attrs.find(({ name }) => name === 'style')?.value.trim().replace(/;$/, '');
+    setItemAttribute(child, 'style', style ? `${style}; ${declaration}` : declaration);
+    setItemAttribute(child, 'data-build-group-child', '');
+  }
+}
+
+function readBuildTime(value: string, label: string, context: RenderContext): { value: number; unit: string } {
+  const match = /^(\d*\.?\d+)(ms|s)$/i.exec(value.trim());
+  const amount = Number(match?.[1]);
+  if (!match || !Number.isFinite(amount)) {
+    throw new Error(`Invalid build ${label} "${value}"${slideLabel(context)}. Use a non-negative time such as 1.5s or 400ms.`);
+  }
+  return { value: amount, unit: match[2]!.toLowerCase() };
+}
+
+function validateBuildDelay(item: BuildItem, context: RenderContext): void {
+  const delay = item.attrs.find(({ name }) => name === 'data-build-delay')?.value;
+  if (delay !== undefined) readBuildTime(delay, 'data-build-delay', context);
+}
+
+function slideLabel(context: RenderContext): string {
+  return context.slideId === undefined ? '' : ` on slide "${context.slideId}"`;
 }
 
 function buildTokens(markdown: string): MarkdownToken[] {
@@ -294,16 +372,16 @@ function buildTokens(markdown: string): MarkdownToken[] {
     .filter((token) => token.type !== 'space' && token.raw?.trim());
 }
 
-function renderBuildToken(token: MarkdownToken, options: Required<RenderMarkdownOptions>, context: RenderContext, until: string): string {
+function renderBuildToken(token: MarkdownToken, options: Required<RenderMarkdownOptions>, context: RenderContext, itemAttrs: string): string {
   const html = marked.parse(token.raw ?? '', { async: false, gfm: true, breaks: options.breaks }) as string;
   if (token.type === 'list') {
-    return markDirectListItems(html, context, until);
+    return markDirectListItems(html, context, itemAttrs);
   }
   const step = nextBuildStep(context);
-  return addBuildAttrsToFirstTag(html, step, until);
+  return addBuildAttrsToFirstTag(html, step, itemAttrs);
 }
 
-function markDirectListItems(html: string, context: RenderContext, until: string): string {
+function markDirectListItems(html: string, context: RenderContext, itemAttrs: string): string {
   let listDepth = 0;
   return html.replace(/<\/?(?:ul|ol|li)\b[^>]*>/gi, (tag) => {
     const tagName = tag.match(/^<\/?([a-z]+)/i)?.[1]?.toLowerCase();
@@ -317,19 +395,23 @@ function markDirectListItems(html: string, context: RenderContext, until: string
       return tag;
     }
     if (tagName === 'li' && !closing && listDepth === 1) {
-      return addBuildAttrsToTag(tag, nextBuildStep(context), until);
+      return addBuildAttrsToTag(tag, nextBuildStep(context), itemAttrs);
     }
     return tag;
   });
 }
 
-function addBuildAttrsToFirstTag(html: string, step: number, until: string): string {
-  const markedHtml = html.replace(/<([a-z][\w:-]*)(\s[^>]*)?>/i, (tag) => addBuildAttrsToTag(tag, step, until));
-  return markedHtml === html ? `<span data-build-item data-build-step="${step}"${until}>${html}</span>` : markedHtml;
+function addBuildAttrsToFirstTag(html: string, step: number, itemAttrs: string): string {
+  const markedHtml = html.replace(/<([a-z][\w:-]*)(\s[^>]*)?>/i, (tag) => addBuildAttrsToTag(tag, step, itemAttrs));
+  return markedHtml === html ? `<span${buildItemAttrs(step, itemAttrs)}>${html}</span>` : markedHtml;
 }
 
-function addBuildAttrsToTag(tag: string, step: number, until: string): string {
-  return tag.replace(/^<([a-z][\w:-]*)/i, (_match, tagName: string) => `<${tagName} data-build-item data-build-step="${step}"${until}`);
+function addBuildAttrsToTag(tag: string, step: number, itemAttrs: string): string {
+  return tag.replace(/^<([a-z][\w:-]*)/i, (_match, tagName: string) => `<${tagName}${buildItemAttrs(step, itemAttrs)}`);
+}
+
+function buildItemAttrs(step: number, itemAttrs: string): string {
+  return ` data-build-item data-build-step="${step}"${itemAttrs}`;
 }
 
 function nextBuildStep(context: RenderContext): number {

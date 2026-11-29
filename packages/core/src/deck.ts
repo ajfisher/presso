@@ -116,10 +116,10 @@ async function readSlideFile(filePath: string, rootDir: string, index: number): 
 function buildSlide(content: string, filePath: string, rootDir: string, index: number): Slide {
   const parsed = matter(content);
   const metadata = parsed.data as Record<string, unknown>;
-  const rendered = renderSlideMarkdown(parsed.content);
+  const id = String(metadata.id ?? slugify(path.basename(filePath, path.extname(filePath)).replace(/^\d+-?/, '')));
+  const rendered = renderSlideMarkdown(parsed.content, { slideId: id });
   const sourcePath = toPosixPath(path.relative(rootDir, filePath));
   const title = getTitle(metadata, rendered.bodyMarkdown, filePath);
-  const id = String(metadata.id ?? slugify(path.basename(filePath, path.extname(filePath)).replace(/^\d+-?/, '')));
   const classes = metadata.class === undefined
     ? []
     : Array.isArray(metadata.class)
