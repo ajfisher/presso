@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.11.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-runtime-v0.10.0...@ajfisher/presso-runtime-v0.11.0) (2026-11-30)
+
+
+### Features
+
+* **core:** inline SVG files in slides ([976057f](https://github.com/ajfisher/presso/commit/976057fcdec1c70dc8135d56f6e9913a6f0d68db))
+* **core:** reuse SVG drawings with per-slide parts ([e7fd836](https://github.com/ajfisher/presso/commit/e7fd836f9334f116dc98dafc84db1aee8f83594c))
+* **core:** reveal fragment groups with stagger and delay ([4c950de](https://github.com/ajfisher/presso/commit/4c950de85f06e1c1e99f3bf3a35b56b79b37b1b4))
+* **export:** report slide layout findings ([182fcb2](https://github.com/ajfisher/presso/commit/182fcb2f574fac12fc02202fbe508ff3a2288f88))
+* **runtime:** carry morph targets between slides ([00db507](https://github.com/ajfisher/presso/commit/00db507cc18bd5d17218475887a4df1d8cb9d77b))
+* **runtime:** support build ranges and per-item states ([42a2893](https://github.com/ajfisher/presso/commit/42a28931a1156c9366f9dcd4feed6c69630073f9))
+
+
+### Bug Fixes
+
+* **core:** apply explicit build timing inside SVG definitions ([8d4f374](https://github.com/ajfisher/presso/commit/8d4f37451ecfa12c3f223d00b82d8942e709a309))
+* **core:** isolate inlined SVG styles and preview references ([e749afb](https://github.com/ajfisher/presso/commit/e749afb27f0fc5c82527a520ed15a0359f66cf23))
+* **core:** preserve portable SVG resources and animation scope ([594d4c0](https://github.com/ajfisher/presso/commit/594d4c06808dd0c05e53ddad6d53e0f690cac2ad))
+* **core:** scope inline SVG IDs and rebase resources ([6c3531c](https://github.com/ajfisher/presso/commit/6c3531c1db12abcca274d9515c90578120bd1ef0))
+* **export:** exclude positioned pseudo-elements from layout checks ([c8ea199](https://github.com/ajfisher/presso/commit/c8ea199b03616a633e89133d5a8f811259ce1b6c))
+* **export:** isolate excluded overflow from retained flow space ([8b8311f](https://github.com/ajfisher/presso/commit/8b8311f232226b36d139809979aa733152432c7c))
+* **export:** preserve generated layout findings with opt-outs ([be6bc13](https://github.com/ajfisher/presso/commit/be6bc13b8f53cf5fe2256dc9b20daad005533848))
+* **export:** retain build placeholders in layout measurements ([55a113c](https://github.com/ajfisher/presso/commit/55a113cf2df42e365a0cedb7195875841787ec09))
+* **runtime:** compose individual SVG morph transforms once ([21c9140](https://github.com/ajfisher/presso/commit/21c91408981cb49368a3551015d2ab995476dc82))
+* **runtime:** exclude hidden SVG text from morph bounds ([a388d66](https://github.com/ajfisher/presso/commit/a388d66c7913485db25c368335e40ab8faf904e1))
+* **runtime:** measure visible SVG morph geometry ([a7c85f5](https://github.com/ajfisher/presso/commit/a7c85f5d8a5f48a80f3206a013222be053edef72))
+* **runtime:** preserve build delays under theme transitions ([0ba6db3](https://github.com/ajfisher/presso/commit/0ba6db35d9864fac3ca264dc3ecdaab13d81b86b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @ajfisher/presso-core bumped from ^0.10.0 to ^0.11.0
+
 ## [0.10.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-runtime-v0.9.0...@ajfisher/presso-runtime-v0.10.0) (2026-11-29)
 
 
