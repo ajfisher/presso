@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-export-v0.10.0...@ajfisher/presso-export-v0.11.0) (2026-11-30)
+
+
+### Features
+
+* **core:** reuse SVG drawings with per-slide parts ([e7fd836](https://github.com/ajfisher/presso/commit/e7fd836f9334f116dc98dafc84db1aee8f83594c))
+* **export:** report slide layout findings ([182fcb2](https://github.com/ajfisher/presso/commit/182fcb2f574fac12fc02202fbe508ff3a2288f88))
+* **runtime:** support build ranges and per-item states ([42a2893](https://github.com/ajfisher/presso/commit/42a28931a1156c9366f9dcd4feed6c69630073f9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @ajfisher/presso-core bumped from ^0.10.0 to ^0.11.0
+    * @ajfisher/presso-runtime bumped from ^0.10.0 to ^0.11.0
+
 ## [0.10.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-export-v0.9.0...@ajfisher/presso-export-v0.10.0) (2026-11-29)
 
 

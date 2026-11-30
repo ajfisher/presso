@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.11.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-core-v0.10.0...@ajfisher/presso-core-v0.11.0) (2026-11-30)
+
+
+### Features
+
+* **core:** inline SVG files in slides ([976057f](https://github.com/ajfisher/presso/commit/976057fcdec1c70dc8135d56f6e9913a6f0d68db))
+* **core:** reuse SVG drawings with per-slide parts ([e7fd836](https://github.com/ajfisher/presso/commit/e7fd836f9334f116dc98dafc84db1aee8f83594c))
+* **core:** reuse SVG drawings with per-slide parts ([ba96fc6](https://github.com/ajfisher/presso/commit/ba96fc6719a395bacc215bb616e19ae2c7b83514))
+* **core:** reveal fragment groups with stagger and delay ([4c950de](https://github.com/ajfisher/presso/commit/4c950de85f06e1c1e99f3bf3a35b56b79b37b1b4))
+* **runtime:** support build ranges and per-item states ([42a2893](https://github.com/ajfisher/presso/commit/42a28931a1156c9366f9dcd4feed6c69630073f9))
+
+
+### Bug Fixes
+
+* **core:** apply explicit build timing inside SVG definitions ([8d4f374](https://github.com/ajfisher/presso/commit/8d4f37451ecfa12c3f223d00b82d8942e709a309))
+* **core:** isolate inlined SVG styles and preview references ([e749afb](https://github.com/ajfisher/presso/commit/e749afb27f0fc5c82527a520ed15a0359f66cf23))
+* **core:** keep expired SVG geometry nonpainting in transcripts ([ea13cf3](https://github.com/ajfisher/presso/commit/ea13cf3acc5db669e1615bf79248438f85148a2f))
+* **core:** keep shared SVG resources outside build gates ([b421b54](https://github.com/ajfisher/presso/commit/b421b54079573743d3daac938e6b15132d9d7a53))
+* **core:** keep SVG definitions used by selected parts ([5545703](https://github.com/ajfisher/presso/commit/5545703200997bb28c8483978462068b964b503f))
+* **core:** keep unselected SVG label hosts nonpainting ([b782702](https://github.com/ajfisher/presso/commit/b782702c54d9a1a824ce9060a1079bb5d2a6b8c4))
+* **core:** preserve portable SVG resources and animation scope ([594d4c0](https://github.com/ajfisher/presso/commit/594d4c06808dd0c05e53ddad6d53e0f690cac2ad))
+* **core:** preserve SVG part accessibility references ([eed01d8](https://github.com/ajfisher/presso/commit/eed01d82ed129ef1ca54e098d050e73f3f97c5fc))
+* **core:** preserve SVG use targets and applicable styles ([fa26b56](https://github.com/ajfisher/presso/commit/fa26b56ebe3d69f631254c4d96970077beb12a23))
+* **core:** retain SVG references in Markdown transcripts ([f14b415](https://github.com/ajfisher/presso/commit/f14b415b90c36abbdafed3fcd51b200f466a6684))
+* **core:** scope inline SVG IDs and rebase resources ([6c3531c](https://github.com/ajfisher/presso/commit/6c3531c1db12abcca274d9515c90578120bd1ef0))
+* **core:** trace inherited SVG resource references ([d3eda8b](https://github.com/ajfisher/presso/commit/d3eda8b3a4b30ec74e5859aa550805b6f2d8e48b))
+
 ## [0.10.0](https://github.com/ajfisher/presso/compare/@ajfisher/presso-core-v0.9.0...@ajfisher/presso-core-v0.10.0) (2026-11-29)
 
 
