@@ -1,5 +1,7 @@
 export * from './background.js';
 export * from './config.js';
+export { splitRelativeCssUrls, type CssUrlPart } from './css-urls.js';
+export { rewriteInlineSvgMarkup } from './svg.js';
 export * from './deck.js';
 export * from './edit.js';
 export * from './fs.js';

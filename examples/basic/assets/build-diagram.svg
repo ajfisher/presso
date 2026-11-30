@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 120">
+  <path class="diagram-link" data-part="link" d="M145 60H335" fill="none" stroke="#ff5e9a" stroke-width="4" data-build-item="" data-build-step="1"/>
+
+  <g class="diagram-node" data-part="draft">
+    <rect x="14" y="27" width="135" height="66" rx="13" fill="#3f2d4b" stroke="#ff5e9a" stroke-width="2"/>
+    <text x="82" y="66" fill="#fff" text-anchor="middle" font-family="sans-serif" font-size="20">Draft</text>
+  </g>
+  <g class="diagram-node" data-part="review" data-build-item="" data-build-step="2">
+    <rect x="331" y="27" width="135" height="66" rx="13" fill="#3f2d4b" stroke="#ff5e9a" stroke-width="2"/>
+    <text x="398" y="66" fill="#fff" text-anchor="middle" font-family="sans-serif" font-size="20">Review</text>
+  </g>
+</svg>

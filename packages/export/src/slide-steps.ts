@@ -43,8 +43,10 @@ export async function forEachSlideStep(
     const final = await page.locator(section).evaluate((element, compiledSteps) => {
       let highest = Number.isSafeInteger(compiledSteps) && compiledSteps > 0 ? compiledSteps : 0;
       for (const item of element.querySelectorAll(':scope > .presso-slide-body [data-build-item]')) {
-        const step = Number(item.getAttribute('data-build-step'));
-        if (Number.isSafeInteger(step) && step > highest) highest = step;
+        for (const attribute of ['data-build-step', 'data-build-until']) {
+          const step = Number(item.getAttribute(attribute));
+          if (Number.isSafeInteger(step) && step > highest) highest = step;
+        }
       }
       return highest;
     }, slide.buildSteps);

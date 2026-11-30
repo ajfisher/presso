@@ -3,6 +3,10 @@
   const config = configEl ? JSON.parse(configEl.textContent || '{}') : {};
   const slides = Array.from(document.querySelectorAll('.presso-slide'));
   const buildItemSelector = ':scope > .presso-slide-body [data-build-item]';
+  const buildStepProperty = '--presso-build-step';
+  const authoredBuildStepStyles = new WeakMap();
+  const authoredBuildStates = new WeakMap();
+  const morphAnimations = new Set();
   applySlideAssetVars();
   const slideMetadata = Array.isArray(config.slides) ? config.slides : [];
   const slideCount = Math.max(slides.length, slideMetadata.length);
@@ -11,6 +15,7 @@
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   function updateMotion() {
     document.body.dataset.motion = (mode === 'deck' || mode === 'embed') && !reducedMotion.matches ? 'on' : 'off';
+    if (document.body.dataset.motion !== 'on') cancelMorphs();
   }
   updateMotion();
   reducedMotion.addEventListener('change', updateMotion);
@@ -99,11 +104,17 @@
       nav = requestedNav === 'jump' || Math.abs(delta) > 1 ? 'jump' : (delta > 0 ? 'forward' : 'back');
     }
     buildStep = clampBuildStep(nextBuildStep, index);
+    const morphFrom = delta !== 0 && nav !== 'start' && document.body.dataset.motion === 'on' &&
+      typeof Element.prototype.animate === 'function' && typeof DOMMatrix === 'function'
+      ? new Map(Array.from(morphTargets(slides[previousIndex]), ({ name, rect }) => [name, rect]))
+      : undefined;
     renderActiveSlide();
+    if (delta !== 0) cancelMorphs();
     document.body.dataset.currentSlide = String(index);
     document.body.dataset.currentBuildStep = String(buildStep);
     if (progress && slideCount) progress.style.width = String(progressPercent(index)) + '%';
     if (canDirectFullscreen && slides.length) history.replaceState(null, '', stateHash(index, buildStep));
+    if (morphFrom?.size) playMorph(morphFrom, slides[index]);
     updateStateViews(source === 'init' || previousIndex !== index);
     localStorage.setItem('presso:index', String(index));
     localStorage.setItem('presso:buildStep', String(buildStep));
@@ -645,9 +656,25 @@
   }
 
   function applyBuildStep(slide, step) {
+    if (!authoredBuildStepStyles.has(slide)) {
+      authoredBuildStepStyles.set(slide, {
+        value: slide.style.getPropertyValue(buildStepProperty),
+        priority: slide.style.getPropertyPriority(buildStepProperty)
+      });
+    }
     slide.dataset.buildCurrentStep = String(step);
+    slide.style.setProperty(buildStepProperty, String(step));
     slide.querySelectorAll(buildItemSelector).forEach((item) => {
-      const visible = buildItemStep(item) <= step;
+      if (!authoredBuildStates.has(item)) authoredBuildStates.set(item, item.getAttribute('data-build-state'));
+      if (item.dataset.buildDelay !== undefined) item.style.setProperty('--presso-build-delay', item.dataset.buildDelay);
+      const start = buildStepValue(item.dataset.buildStep);
+      const until = buildStepValue(item.dataset.buildUntil);
+      let state = 'shown';
+      if (until && step >= until) state = 'gone';
+      else if (step < start) state = 'pending';
+      else if (start && step === start) state = 'current';
+      const visible = state === 'shown' || state === 'current';
+      item.dataset.buildState = state;
       item.dataset.buildVisible = visible ? 'true' : 'false';
       if (visible) item.removeAttribute('aria-hidden');
       else item.setAttribute('aria-hidden', 'true');
@@ -656,10 +683,181 @@
 
   function clearBuildStep(slide) {
     delete slide.dataset.buildCurrentStep;
+    const authored = authoredBuildStepStyles.get(slide);
+    if (authored) {
+      slide.style.setProperty(buildStepProperty, authored.value, authored.priority);
+      authoredBuildStepStyles.delete(slide);
+    }
     slide.querySelectorAll(buildItemSelector).forEach((item) => {
+      const authoredState = authoredBuildStates.get(item);
+      if (authoredState === null) delete item.dataset.buildState;
+      else if (authoredState !== undefined) item.dataset.buildState = authoredState;
+      authoredBuildStates.delete(item);
       delete item.dataset.buildVisible;
       item.removeAttribute('aria-hidden');
     });
+  }
+
+  function* morphTargets(slide) {
+    const names = new Set();
+    for (const element of slide?.querySelectorAll(':scope > .presso-slide-body [data-morph]') ?? []) {
+      const name = element.getAttribute('data-morph');
+      if (!name || names.has(name)) continue;
+      names.add(name);
+      if (element.closest('[data-build-visible="false"]') || getComputedStyle(element).visibility !== 'visible') continue;
+      const rect = isSvgMorphContainer(element) && element.querySelector('[data-build-item]')
+        ? visibleSvgBounds(element, document.createRange())
+        : element.getBoundingClientRect();
+      if (rect && (rect.width > 0 || rect.height > 0)) yield { element, name, rect };
+    }
+  }
+
+  function isSvgMorphContainer(element) {
+    return element instanceof SVGTextContentElement ||
+      (element instanceof SVGGraphicsElement && ['g', 'a', 'switch'].includes(element.localName));
+  }
+
+  function visibleSvgBounds(container, range) {
+    // The native box includes shapes and glyphs that still occupy space while a build hides them.
+    const visibleText = container instanceof SVGTextContentElement && getComputedStyle(container).visibility === 'visible';
+    let bounds;
+    for (const child of container.childNodes) {
+      let rect;
+      if (child.nodeType === Node.TEXT_NODE && visibleText) {
+        range.selectNodeContents(child);
+        rect = range.getBoundingClientRect();
+      } else if (child instanceof SVGGraphicsElement && child.localName !== 'defs' && !child.matches('[data-build-visible="false"]')) {
+        const style = getComputedStyle(child);
+        if (style.display === 'none' || Number(style.opacity) === 0) continue;
+        if (isSvgMorphContainer(child) && child.querySelector('[data-build-item]')) rect = visibleSvgBounds(child, range);
+        else if (style.visibility === 'visible') rect = child.getBoundingClientRect();
+      }
+      if (!rect || (!rect.width && !rect.height)) continue;
+      if (!bounds) {
+        bounds = rect;
+        continue;
+      }
+      const left = Math.min(bounds.left, rect.left);
+      const top = Math.min(bounds.top, rect.top);
+      const width = Math.max(bounds.right, rect.right) - left;
+      const height = Math.max(bounds.bottom, rect.bottom) - top;
+      bounds = new DOMRect(left, top, width, height);
+    }
+    return bounds;
+  }
+
+  function cancelMorphs() {
+    for (const animation of morphAnimations) animation.cancel();
+    morphAnimations.clear();
+  }
+
+  function playMorph(from, slide) {
+    if (!slide) return;
+    const style = getComputedStyle(slide);
+    const duration = morphDuration(style.getPropertyValue('--presso-morph-duration'));
+    if (duration === 0) return;
+    const easing = style.getPropertyValue('--presso-morph-easing').trim() || 'cubic-bezier(0.6, 0, 0.2, 1)';
+    const targets = new Map();
+    for (const { element, name, rect } of morphTargets(slide)) {
+      const previous = from.get(name);
+      if (!previous) continue;
+      if ((rect.width === 0) !== (previous.width === 0) || (rect.height === 0) !== (previous.height === 0)) continue;
+      // Invert the screen-space change so the incoming element starts at the outgoing rectangle.
+      const screen = new DOMMatrix()
+        .translate(previous.left, previous.top)
+        .scale(rect.width ? previous.width / rect.width : 1, rect.height ? previous.height / rect.height : 1)
+        .translate(-rect.left, -rect.top);
+      let ancestor = element.parentElement;
+      while (ancestor && !targets.has(ancestor)) ancestor = ancestor.parentElement;
+      // A matched ancestor will already apply its own screen-space change to this target.
+      const localScreen = ancestor ? targets.get(ancestor).screen.inverse().multiply(screen) : screen;
+      try {
+        const frames = morphFrames(element, localScreen, rect, slide);
+        if (frames) targets.set(element, { frames, screen });
+      } catch {
+        // A target with an unsupported transform can appear in its own place.
+      }
+    }
+
+    const viewports = new Set();
+    for (const [element, { frames }] of targets) {
+      try {
+        trackMorph(element.animate(frames, { duration, easing }));
+        for (let viewport = element.ownerSVGElement; viewport && !viewports.has(viewport); viewport = viewport.ownerSVGElement) {
+          viewports.add(viewport);
+          if (getComputedStyle(viewport).overflow === 'visible') continue;
+          // Let shapes paint outside the destination viewport while they cross the slide.
+          const visible = { overflowX: 'visible', overflowY: 'visible' };
+          trackMorph(viewport.animate([visible, visible], { duration }));
+        }
+      } catch {
+        // The unanimated destination remains usable if the browser cannot start the effect.
+      }
+    }
+  }
+
+  function trackMorph(animation) {
+    morphAnimations.add(animation);
+    const clear = () => morphAnimations.delete(animation);
+    animation.addEventListener('finish', clear, { once: true });
+    animation.addEventListener('cancel', clear, { once: true });
+  }
+
+  function morphFrames(element, screen, rect, slide) {
+    if (element instanceof SVGGraphicsElement && !(element instanceof SVGSVGElement)) {
+      const parent = element.parentElement;
+      if (!(parent instanceof SVGGraphicsElement)) return;
+      const parentMatrix = svgScreenMatrix(parent);
+      const ownMatrix = svgScreenMatrix(element);
+      if (!parentMatrix || !ownMatrix) return;
+      const inverse = parentMatrix.inverse();
+      const box = element.getBBox();
+      const origin = new DOMMatrix().translate(box.x, box.y);
+      const local = origin.inverse().multiply(inverse);
+      const own = ownMatrix.multiply(origin);
+      return morphKeyframes(local.multiply(screen).multiply(own), local.multiply(own), 'fill-box');
+    }
+
+    if (element instanceof SVGSVGElement && element.ownerSVGElement) return;
+    const scale = slide.getBoundingClientRect().width / slide.offsetWidth || 1;
+    const style = getComputedStyle(element);
+    if ([style.translate, style.rotate, style.scale].some((value) => value && value !== 'none')) return;
+    const transform = new DOMMatrix(style.transform === 'none' ? undefined : style.transform);
+    const [x, y] = style.transformOrigin.split(' ').map(Number.parseFloat);
+    const natural = new DOMMatrix().translate(x, y).multiply(transform).translate(-x, -y);
+    if (!natural.is2D) return;
+    const width = element.offsetWidth ?? Number.parseFloat(style.width);
+    const height = element.offsetHeight ?? Number.parseFloat(style.height);
+    // Locate the untransformed origin by undoing the offset of the transformed bounding box.
+    const left = natural.e + Math.min(0, natural.a * width) + Math.min(0, natural.c * height);
+    const top = natural.f + Math.min(0, natural.b * width) + Math.min(0, natural.d * height);
+    const origin = new DOMMatrix().translate(rect.left - left * scale, rect.top - top * scale).scale(scale);
+    const start = origin.inverse().multiply(screen).multiply(origin).multiply(natural);
+    return morphKeyframes(start, natural, 'border-box');
+  }
+
+  function svgScreenMatrix(element) {
+    const m = element.getScreenCTM();
+    return m ? new DOMMatrix([m.a, m.b, m.c, m.d, m.e, m.f]) : undefined;
+  }
+
+  function morphKeyframes(start, end, transformBox) {
+    if (![start, end].every((matrix) => [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].every(Number.isFinite))) return;
+    return [start, end].map(({ a, b, c, d, e, f }) => ({
+      transformBox,
+      // The SVG screen matrix already includes the individual CSS transforms.
+      translate: 'none',
+      rotate: 'none',
+      scale: 'none',
+      transformOrigin: '0 0',
+      transform: `matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`
+    }));
+  }
+
+  function morphDuration(value) {
+    const match = /^(\d*\.?\d+)(ms|s)$/i.exec(value.trim());
+    const milliseconds = match ? Number(match[1]) * (match[2].toLowerCase() === 's' ? 1000 : 1) : NaN;
+    return Number.isFinite(milliseconds) ? milliseconds : 600;
   }
 
   function updateStateViews(resetSlide = true) {
@@ -1507,13 +1705,13 @@
     const metadataSteps = Number(slideMetadata[slideIndex]?.buildSteps);
     let highest = Number.isSafeInteger(metadataSteps) && metadataSteps > 0 ? metadataSteps : 0;
     for (const item of slides[slideIndex]?.querySelectorAll(buildItemSelector) ?? []) {
-      highest = Math.max(highest, buildItemStep(item));
+      highest = Math.max(highest, buildStepValue(item.dataset.buildStep), buildStepValue(item.dataset.buildUntil));
     }
     return highest;
   }
 
-  function buildItemStep(item) {
-    const step = Number(item.dataset.buildStep);
+  function buildStepValue(value) {
+    const step = Number(value);
     return Number.isSafeInteger(step) && step > 0 ? step : 0;
   }
 

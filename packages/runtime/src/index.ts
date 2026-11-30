@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Deck, DeckSize, NotesPublicPolicy, Slide, SlideBackground, SlideBackgroundOverlay } from '@ajfisher/presso-core';
-import { splitRelativeCssUrls, type CssUrlPart } from './css-urls.js';
+import { renderFinalBuild, rewriteInlineSvgMarkup, splitRelativeCssUrls, type CssUrlPart, type Deck, type DeckSize, type NotesPublicPolicy, type Slide, type SlideBackground, type SlideBackgroundOverlay } from '@ajfisher/presso-core';
 export { renderTranscriptMarkdown, resolveTranscriptProfile, TRANSCRIPT_PROFILES, type TranscriptMarkdownOptions, type TranscriptProfile } from './transcript.js';
 
 export type RenderMode =
@@ -86,6 +85,10 @@ export function readRuntimeAsset(name: RuntimeAssetName): { content: string; con
     content: readFileSync(new URL(asset.file, ASSET_ROOT), 'utf8'),
     contentType: asset.contentType
   };
+}
+
+export function readLayoutCheckScript(): string {
+  return readFileSync(new URL('presso-layout-check.js', ASSET_ROOT), 'utf8');
 }
 
 export function renderSnapshotSheet(
@@ -306,20 +309,22 @@ function isVoidHtmlTag(tagName: string): boolean {
   return new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']).has(tagName);
 }
 
-function renderSlide(slide: Slide, context: RenderContext): string {
+function renderSlide(slide: Slide, context: RenderContext, preview = false): string {
   const classNames = ['presso-slide', ...slide.class].join(' ');
   const target = slide.targetTimeSeconds === undefined ? '' : secondsToClock(slide.targetTimeSeconds);
   const background = renderBackground(slide.background);
+  const finalBuild = context.mode.startsWith('print-') ? renderFinalBuild(slide.bodyHtml, slide.buildSteps) : undefined;
   return renderTemplate('slide', {
     backgroundKind: escapeAttr(background.kind),
-    bodyHtml: rewriteRelativeHtml(slide.bodyHtml, context.assetPrefix),
+    bodyHtml: rewriteRelativeHtml(finalBuild?.bodyHtml ?? slide.bodyHtml, context.assetPrefix, preview),
+    buildCurrentStepAttr: finalBuild ? ` data-build-current-step="${finalBuild.step}"` : '',
     buildSteps: String(slide.buildSteps),
     classNames: escapeAttr(classNames),
     index: String(slide.index),
     layout: escapeAttr(slide.layout),
     notesHtml: context.includeNotes ? rewriteRelativeHtml(slide.notesHtml, context.assetPrefix) : '',
     slideId: escapeAttr(slide.id),
-    styleAttr: renderSlideStyleAttributes(background.style, slide.vars),
+    styleAttr: renderSlideStyleAttributes(background.style, finalBuild ? { ...slide.vars, '--presso-build-step': String(finalBuild.step) } : slide.vars),
     targetSourceAttr: slide.targetTimeSource ? ` data-target-source="${escapeAttr(slide.targetTimeSource)}"` : '',
     targetTime: escapeAttr(target),
     title: escapeAttr(slide.title)
@@ -397,7 +402,7 @@ function renderPresenter(deck: Deck, context: RenderContext): string {
     icons: renderTemplate('presenterIcons'),
     previews: deck.slides.map((slide) => renderTemplate('presenterPreviewTemplate', {
       index: String(slide.index),
-      slideHtml: renderSlide(slide, context),
+      slideHtml: renderSlide(slide, context, true),
       title: escapeAttr(slide.title)
     })).join('\n')
   });
@@ -426,11 +431,15 @@ function renderNotes(deck: Deck, context: RenderContext): string {
 
 function renderTranscriptHtml(deck: Deck, context: RenderContext): string {
   return renderTemplate('transcript', {
-    sections: deck.slides.map((slide) => renderTemplate('transcriptSection', {
-      bodyHtml: rewriteRelativeHtml(slide.bodyHtml, context.assetPrefix),
-      notesHtml: context.includeNotes ? rewriteRelativeHtml(slide.notesHtml, context.assetPrefix) : '',
-      title: escapeHtml(slide.title)
-    })).join('\n'),
+    sections: deck.slides.map((slide) => {
+      const finalBuild = renderFinalBuild(slide.bodyHtml, slide.buildSteps);
+      return renderTemplate('transcriptSection', {
+        bodyHtml: rewriteRelativeHtml(finalBuild?.bodyHtml ?? slide.bodyHtml, context.assetPrefix),
+        buildAttrs: finalBuild ? ` data-build-current-step="${finalBuild.step}" style="--presso-build-step: ${finalBuild.step};"` : '',
+        notesHtml: context.includeNotes ? rewriteRelativeHtml(slide.notesHtml, context.assetPrefix) : '',
+        title: escapeHtml(slide.title)
+      });
+    }).join('\n'),
     title: escapeHtml(deck.config.title)
   });
 }
@@ -506,8 +515,9 @@ function normalizeCssAssetHref(value: string): string {
   return `../${value.replace(/^\.\//, '')}`;
 }
 
-function rewriteRelativeHtml(html: string, prefix: string): string {
-  return rewriteSrcset(html, prefix).replace(/\b(src|href)=(["'])(.*?)\2/gi, (match, attr: string, quote: string, value: string) => {
+function rewriteRelativeHtml(html: string, prefix: string, preview = false): string {
+  const withSvgUrls = prefix || preview ? rewriteInlineSvgMarkup(html, (url) => normalizeHref(url, prefix), { preview }) : html;
+  return rewriteSrcset(withSvgUrls, prefix).replace(/\b(src|href)=(["'])(.*?)\2/gi, (match, attr: string, quote: string, value: string) => {
     if (!value) return match;
     return `${attr}=${quote}${normalizeHref(value, prefix)}${quote}`;
   });

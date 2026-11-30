@@ -10,6 +10,13 @@
     margin: 0;
     min-height: 100%;
   }
+
+  /* The layout checker sets this attribute only during scroll measurement. */
+  [data-presso-check-hide-pseudo~="before"]::before,
+  [data-presso-check-hide-pseudo~="after"]::after {
+    content: none !important;
+    display: none !important;
+  }
 }
 
 @layer presso.base {
@@ -401,6 +408,54 @@
     transition: opacity .18s ease;
   }
 
+  .presso-slide[data-build-current-step] [data-build-group][data-build-visible="false"] {
+    > [data-build-group-child],
+    > :is(ol, ul) > [data-build-group-child] {
+      visibility: hidden;
+      opacity: 0;
+    }
+  }
+
+  body[data-motion="on"] .presso-slide[data-build-current-step] {
+    [data-build-item][data-build-delay][data-build-visible="true"]:not([data-build-group]) {
+      transition: visibility 0s, opacity .18s ease;
+
+      @starting-style {
+        &:is([data-build-state="current"], [data-build-current-step="0"] [data-build-state="shown"]) {
+          visibility: hidden;
+          opacity: 0;
+        }
+      }
+    }
+
+    [data-build-group][data-build-visible="true"] {
+      --presso-build-group-delay: 0s;
+
+      &[data-build-delay] {
+        --presso-build-group-delay: var(--presso-build-delay);
+      }
+
+      > [data-build-group-child],
+      > :is(ol, ul) > [data-build-group-child] {
+        --presso-build-delay: calc(var(--presso-build-order, 0) * var(--presso-build-stagger, 0s));
+        --presso-build-arrival-delay: calc(var(--presso-build-group-delay) + var(--presso-build-delay));
+        transition: visibility 0s, opacity .18s ease;
+      }
+
+      &[data-build-state="current"] {
+        @starting-style {
+          > [data-build-group-child],
+          > :is(ol, ul) > [data-build-group-child] {
+            visibility: hidden;
+            opacity: 0;
+          }
+        }
+      }
+    }
+  }
+
+  /* A local SVG use can match this rule inside its browser-managed shadow tree. */
+  [data-presso-svg-resource-build][data-build-visible="false"],
   body[data-mode="deck"] .presso-slide[data-build-current-step] [data-build-visible="false"],
   body[data-mode="embed"] .presso-slide[data-build-current-step] [data-build-visible="false"],
   body[data-mode="presenter"] .presso-slide[data-build-current-step] [data-build-visible="false"] {
@@ -1254,6 +1309,26 @@
 }
 
 @layer presso.modes {
+  body[data-motion="on"] .presso-slide[data-build-current-step] {
+    [data-build-item][data-build-delay][data-build-visible="true"]:not([data-build-group]) {
+      transition-delay: var(--presso-build-delay, 0s);
+    }
+
+    [data-build-group][data-build-visible="true"] {
+      > [data-build-group-child],
+      > :is(ol, ul) > [data-build-group-child] {
+        transition-delay: var(--presso-build-arrival-delay, 0s);
+      }
+    }
+  }
+
+  body[data-motion="off"] .presso-slide[data-build-current-step] :is([data-build-group-child], [data-build-item][data-build-delay]),
+  .presso-slide[data-build-current-step] [data-build-item][data-build-delay][data-build-visible="false"],
+  .presso-slide[data-build-current-step] [data-build-group][data-build-visible="false"] > [data-build-group-child],
+  .presso-slide[data-build-current-step] [data-build-group][data-build-visible="false"] > :is(ol, ul) > [data-build-group-child] {
+    transition: none;
+  }
+
   body[data-mode="deck"] > .presso-stage,
   body[data-mode="embed"] > .presso-stage {
     position: relative;
@@ -1876,6 +1951,12 @@
     margin: 0 auto;
     padding: 3rem 1.5rem;
     line-height: 1.55;
+  }
+
+  body[data-mode^="print-"] .presso-slide[data-build-current-step] > .presso-slide-body [data-build-item][data-build-state="gone"],
+  body[data-mode="transcript"] > main > section[data-build-current-step] [data-build-item][data-build-state="gone"] {
+    visibility: hidden;
+    opacity: 0;
   }
 }
 

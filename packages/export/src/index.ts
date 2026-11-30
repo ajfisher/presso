@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { compileDeck, copyDir, pathExists, type Deck, type NotesPublicPolicy, type Slide, type SlideBackground } from '@ajfisher/presso-core';
-import { readRuntimeAsset, renderPage, renderSnapshotSheet, renderTranscriptMarkdown, runtimeAssetNames, type RenderMode, type TranscriptProfile } from '@ajfisher/presso-runtime';
+import { readLayoutCheckScript, readRuntimeAsset, renderPage, renderSnapshotSheet, renderTranscriptMarkdown, runtimeAssetNames, type RenderMode, type TranscriptProfile } from '@ajfisher/presso-runtime';
 import type { Browser, Page } from 'playwright';
 import { forEachSlideStep, selectSnapshotSlides, type SlideStepOptions } from './slide-steps.js';
 
@@ -21,6 +21,18 @@ export interface SnapshotOptions {
   motion?: boolean;
   settleMs?: number;
   sheet?: boolean;
+}
+
+type LayoutFinding = { element: string; pixels: number } & (
+  | { kind: 'outside'; edge: 'left' | 'right' | 'top' | 'bottom' }
+  | { kind: 'body-overflow'; dimension: 'width' | 'height' }
+  | { kind: 'heading-overlap'; heading: string }
+);
+
+export type DeckCheckFinding = LayoutFinding & { slideIndex: number; slideId: string; step: number };
+
+interface LayoutCheckWindow extends Window {
+  pressoCheckLayout(tolerance: number): Array<{ node: number; finding: LayoutFinding }>;
 }
 
 interface PdfJob {
@@ -232,27 +244,7 @@ export async function exportSnapshots(cwd = process.cwd(), options: SnapshotOpti
       reducedMotion: motion ? 'no-preference' : 'reduce'
     });
     try {
-      await page.addInitScript((indexes) => {
-        if (window !== window.top) return;
-        document.addEventListener('DOMContentLoaded', () => {
-          document.body.style.setProperty('--presso-stage-padding', '0px', 'important');
-          window.dispatchEvent(new Event('resize'));
-          for (const index of indexes) {
-            const slide = `.presso-slide[data-slide-index="${index}"]`;
-            for (const asset of document.querySelectorAll(`${slide} :is(img, iframe)[loading="lazy"]`)) {
-              asset.setAttribute('loading', 'eager');
-            }
-          }
-        }, { once: true });
-      }, selected.map((slide) => slide.index));
-      await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
-      await page.addStyleTag({ content: 'body > [data-presso-chrome], body > .presso-progress { display: none !important; }' });
-      try {
-        await page.waitForLoadState('networkidle', { timeout: 5000 });
-      } catch (error) {
-        // An embedded demo can keep making requests after it has rendered.
-        if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
-      }
+      await prepareSlidePage(page, origin, selected);
       const images: Array<{ fileName: string; index: number; slideId: string; step: number }> = [];
       await forEachSlideStep(page, deck, async (slide, step) => {
         const index = String(slide.index).padStart(indexWidth, '0');
@@ -275,6 +267,63 @@ export async function exportSnapshots(cwd = process.cwd(), options: SnapshotOpti
       await page.close();
     }
   });
+}
+
+export async function checkDeck(cwd = process.cwd(), tolerance = 2): Promise<DeckCheckFinding[]> {
+  if (!Number.isFinite(tolerance) || tolerance < 0) throw new Error('--tolerance must be a non-negative number of pixels.');
+
+  const deck = await compileDeck(cwd);
+  const selected = deck.slides.filter((slide) => slide.metadata.check !== false);
+  if (selected.length === 0) return [];
+  const staticDeck = { ...deck, config: { ...deck.config, notes: { ...deck.config.notes, public: false as const } } };
+  return withStaticBrowser(staticDeck, 'check', true, async (origin, browser) => {
+    const page = await browser.newPage({ viewport: deck.config.size, reducedMotion: 'reduce' });
+    try {
+      await page.addInitScript({ content: readLayoutCheckScript() });
+      await prepareSlidePage(page, origin, selected);
+      const findings: DeckCheckFinding[] = [];
+      const seenBySlide = new Map<number, Set<number>>();
+      await forEachSlideStep(page, deck, async (slide, step) => {
+        await page.waitForFunction(() => document.fonts.status === 'loaded', undefined, { timeout: 5000 });
+        await waitForSnapshotAnimations(page, 10_000);
+        const found = await page.evaluate((pixels) => (window as unknown as LayoutCheckWindow).pressoCheckLayout(pixels), tolerance);
+        const seen = seenBySlide.get(slide.index) ?? new Set<number>();
+        seenBySlide.set(slide.index, seen);
+        for (const { node, finding } of found) {
+          if (seen.has(node)) continue;
+          seen.add(node);
+          findings.push({ ...finding, slideIndex: slide.index, slideId: slide.id, step });
+        }
+      }, { slides: selected, steps: 'all' });
+      return findings;
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+async function prepareSlidePage(page: Page, origin: string, slides: readonly Slide[]): Promise<void> {
+  await page.addInitScript((indexes) => {
+    if (window !== window.top) return;
+    document.addEventListener('DOMContentLoaded', () => {
+      document.body.style.setProperty('--presso-stage-padding', '0px', 'important');
+      window.dispatchEvent(new Event('resize'));
+      for (const index of indexes) {
+        const slide = `.presso-slide[data-slide-index="${index}"]`;
+        for (const asset of document.querySelectorAll(`${slide} :is(img, iframe)[loading="lazy"]`)) {
+          asset.setAttribute('loading', 'eager');
+        }
+      }
+    }, { once: true });
+  }, slides.map((slide) => slide.index));
+  await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
+  await page.addStyleTag({ content: 'body > [data-presso-chrome], body > .presso-progress { display: none !important; }' });
+  try {
+    await page.waitForLoadState('networkidle', { timeout: 5000 });
+  } catch (error) {
+    // An embedded demo can keep making requests after it has rendered.
+    if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+  }
 }
 
 async function waitForSnapshotAnimations(page: Page, ceiling: number): Promise<void> {

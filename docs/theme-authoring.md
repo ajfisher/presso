@@ -64,10 +64,19 @@ Useful hooks:
   for adjacent-slide advances, and `jump` for direct navigation such as hash
   changes. Build steps keep the slide's arrival direction. The hook also
   reflects navigation from the controller and presenter.
+- The active slide sets `--presso-build-step` to the current step, starting at
+  `0`. Its build items expose `data-build-state` as `pending` before arrival,
+  `current` on their reveal step, `shown` after arrival or when present from
+  the start, and `gone` from their `data-build-until` step. `data-build-visible`
+  is `false` for `pending` and `gone`. Presso sets these hooks itself. The step
+  number takes precedence over an authored `--presso-build-step` on the
+  active slide and in final ranged output.
 
 ```css
 body[data-motion="on"] .presso-slide.is-active .edge.draw path { animation: draw .6s ease both; }
 body[data-motion="on"] .presso-slide.is-active[data-nav="back"] .edge.draw path { animation: none; }
+.presso-slide [data-build-state="shown"].quiet { opacity: .3; }
+.presso-slide .counter { opacity: calc(.2 * var(--presso-build-step, 0)); }
 ```
 
 Avoid broad selectors for visual styling:

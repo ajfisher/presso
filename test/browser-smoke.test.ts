@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -440,6 +440,540 @@ vars:
       }
     }
   });
+
+  it('restores ranged build items going backwards and renders the final range in print', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-build-ranges-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'slides/001-ranges.md'), `---
+vars:
+  presso-build-step: 9
+---
+
+# Build ranges
+
+<svg viewBox="0 0 600 200">
+<g id="draft" data-build-item data-build-until="2" data-build-state="authored"><text x="20" y="40">Draft</text></g>
+<g id="marker" data-build-item data-build-step="1"><circle cx="300" cy="100" r="30"/></g>
+<g id="reviewed" data-build-item data-build-step="2"><text x="20" y="40">Reviewed</text></g>
+</svg>
+
+<p id="window" data-build-item data-build-step="2" data-build-until="4">Review window</p>
+`);
+    await fs.writeFile(path.join(deck, 'slides/002-next.md'), '# Next\n');
+    await fs.writeFile(path.join(deck, 'theme.css'), `
+body:is([data-mode^="print-"], [data-mode="transcript"]) [data-build-until] { visibility: visible; opacity: 1; }
+`);
+    const staticServer = await serveStatic(await buildStatic(deck));
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      await page.goto(staticServer.origin, { waitUntil: 'domcontentloaded' });
+      const states = [
+        ['shown', 'pending', 'pending', 'pending'],
+        ['shown', 'current', 'pending', 'pending'],
+        ['gone', 'shown', 'current', 'current'],
+        ['gone', 'shown', 'shown', 'shown'],
+        ['gone', 'shown', 'shown', 'gone']
+      ];
+      const items = page.locator('.presso-slide.is-active [data-build-item]');
+      const expectStep = async (step: number) => {
+        await expectCurrentBuildStep(page, step);
+        expect(await page.locator('.presso-slide.is-active').evaluate((slide) => (
+          (slide as HTMLElement).style.getPropertyValue('--presso-build-step')
+        ))).toBe(String(step));
+        expect(await items.evaluateAll((nodes) => nodes.map((node) => [
+          node.getAttribute('data-build-state'),
+          node.getAttribute('data-build-visible'),
+          node.getAttribute('aria-hidden'),
+          getComputedStyle(node).visibility
+        ]))).toEqual(states[step]!.map((state) => (
+          state === 'shown' || state === 'current' ? [state, 'true', null, 'visible'] : [state, 'false', 'true', 'hidden']
+        )));
+      };
+
+      await expectStep(0);
+      for (const step of [1, 2, 3, 4]) {
+        await page.keyboard.press('ArrowRight');
+        await expectStep(step);
+      }
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentSlide(page, 1);
+      const inactive = page.locator('.presso-slide[data-slide-index="0"]');
+      expect(await inactive.locator('[data-build-state]').count()).toBe(1);
+      expect(await inactive.locator('#draft').getAttribute('data-build-state')).toBe('authored');
+      expect(await inactive.evaluate((slide) => (slide as HTMLElement).style.getPropertyValue('--presso-build-step').trim())).toBe('9');
+
+      for (const step of [4, 3, 2, 1, 0]) {
+        await page.keyboard.press('ArrowLeft');
+        await expectStep(step);
+      }
+      expect(await page.locator('.presso-slide[data-slide-index="1"]').evaluate((slide) => (
+        (slide as HTMLElement).style.getPropertyValue('--presso-build-step')
+      ))).toBe('');
+
+      const print = await browser.newPage({ javaScriptEnabled: false });
+      for (const route of ['/print/slides/', '/print/speaker/', '/print/handout/', '/transcript/']) {
+        await print.emulateMedia({ media: route.startsWith('/print/') ? 'print' : 'screen' });
+        await print.goto(`${staticServer.origin}${route}`);
+        expect(await print.locator('#draft').getAttribute('data-build-state')).toBe('gone');
+        expect(await print.locator('#window').evaluate((item) => getComputedStyle(item).visibility)).toBe('hidden');
+        expect(await print.locator('#draft').evaluate((item) => getComputedStyle(item).visibility)).toBe('hidden');
+        expect(await print.locator('#reviewed').evaluate((item) => getComputedStyle(item).visibility)).toBe('visible');
+        expect(await print.locator('#reviewed').evaluate((item) => getComputedStyle(item).getPropertyValue('--presso-build-step'))).toBe('4');
+      }
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await staticServer.close();
+      }
+    }
+  }, 30000);
+
+  it('staggers a group and a hand-written arrival on one click only when motion is on', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-group-reveals-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'theme.css'), `
+:root { --presso-build-stagger: 600ms; }
+[data-slide-id="overrides"] :is([data-build-item], [data-build-group-child]) {
+  transition: opacity .3s ease, transform .3s ease;
+}
+`);
+    await fs.writeFile(path.join(deck, 'slides/001-list.md'), `# Staggered list
+
+<p id="on-arrival" data-build-item data-build-delay="450ms">Slide arrival</p>
+
+:::fragment{as="group" stagger="450ms"}
+- First
+- Second
+- Third
+:::
+
+<svg width="100" height="100" viewBox="0 0 100 100">
+<circle id="delayed" data-build-item data-build-step="1" data-build-delay="700ms" cx="50" cy="50" r="30"/>
+</svg>
+
+<p data-build-item data-build-step="2">Follow-up</p>
+`);
+    await fs.writeFile(path.join(deck, 'slides/002-theme.md'), `# Themed stagger
+
+:::fragment{as="group"}
+First paragraph.
+
+Second paragraph.
+:::
+`);
+    await fs.writeFile(path.join(deck, 'slides/003-overrides.md'), `# Theme transitions
+
+<svg viewBox="0 0 100 60">
+<circle id="early" data-build-item data-build-step="1" data-build-delay="100ms" cx="20" cy="30" r="15"/>
+<circle id="late" data-build-item data-build-step="1" data-build-delay="1.2s" cx="80" cy="30" r="15"/>
+</svg>
+
+:::fragment{as="group" stagger="1.2s"}
+- First
+- Second
+:::
+`);
+    const staticServer = await serveStatic(await buildStatic(deck));
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ reducedMotion: 'no-preference' });
+      const group = page.locator('.presso-slide.is-active [data-build-group] li');
+      const delayed = page.locator('#delayed');
+      const arrival = page.locator('#on-arrival');
+      const itemVisibilities = () => group.evaluateAll((items) => items.map((item) => getComputedStyle(item).visibility));
+      await page.goto(staticServer.origin, { waitUntil: 'domcontentloaded' });
+      await expectCurrentBuildStep(page, 0);
+      expect(await itemVisibilities()).toEqual(['hidden', 'hidden', 'hidden']);
+      expect(await arrival.isVisible()).toBe(false);
+      await arrival.waitFor({ state: 'visible', timeout: 3000 });
+
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      expect(await itemVisibilities()).toEqual(['visible', 'hidden', 'hidden']);
+      expect(await delayed.evaluate((item) => getComputedStyle(item).visibility)).toBe('hidden');
+      await group.nth(1).waitFor({ state: 'visible', timeout: 3000 });
+      expect(await group.nth(2).isVisible()).toBe(false);
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 2);
+      expect(await group.nth(2).isVisible()).toBe(false);
+      await delayed.waitFor({ state: 'visible', timeout: 3000 });
+      await group.nth(2).waitFor({ state: 'visible', timeout: 3000 });
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('ArrowLeft');
+      await expectCurrentBuildStep(page, 0);
+      expect(await itemVisibilities()).toEqual(['hidden', 'hidden', 'hidden']);
+      expect(await delayed.isVisible()).toBe(false);
+
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      expect(await group.nth(2).isVisible()).toBe(false);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      expect(await itemVisibilities()).toEqual(['visible', 'visible', 'visible']);
+      expect(await delayed.isVisible()).toBe(true);
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentSlide(page, 1);
+
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.locator('body[data-motion="on"]').waitFor({ state: 'attached' });
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      const themed = page.locator('.presso-slide.is-active [data-build-group-child]').nth(1);
+      expect(await themed.evaluate((item) => getComputedStyle(item).transitionDelay)).toBe('0.6s');
+      await page.locator('.presso-slide.is-active').evaluate((slide) => {
+        (slide as HTMLElement).style.setProperty('--presso-build-stagger', '750ms');
+      });
+      expect(await themed.evaluate((item) => getComputedStyle(item).transitionDelay)).toBe('0.75s');
+
+      await page.goto(`${staticServer.origin}/#/2`, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(page, 2);
+      await page.keyboard.press('ArrowRight');
+      await expectCurrentBuildStep(page, 1);
+      const late = page.locator('#late');
+      expect(await late.evaluate((item) => {
+        const style = getComputedStyle(item);
+        return [style.transitionProperty, style.transitionDuration, style.transitionDelay];
+      })).toEqual(['opacity, transform', '0.3s, 0.3s', '1.2s']);
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#early')!).opacity === '1');
+      expect(await late.evaluate((item) => getComputedStyle(item).opacity)).toBe('0');
+      expect(await group.nth(1).evaluate((item) => getComputedStyle(item).opacity)).toBe('0');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      expect(await late.evaluate((item) => getComputedStyle(item).opacity)).toBe('1');
+      expect(await group.nth(1).evaluate((item) => getComputedStyle(item).opacity)).toBe('1');
+
+      await page.goto(`${staticServer.origin}/presenter/`, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(page, 0);
+      await page.locator('button[data-action="next"]').click();
+      await expectCurrentBuildStep(page, 1);
+      expect(await itemVisibilities()).toEqual(['visible', 'visible', 'visible']);
+      expect(await delayed.isVisible()).toBe(true);
+
+      await page.goto(`${staticServer.origin}/print/slides/`);
+      expect(await page.locator('[data-slide-index="0"] [data-build-group] li').evaluateAll((items) => (
+        items.map((item) => getComputedStyle(item).visibility)
+      ))).toEqual(['visible', 'visible', 'visible']);
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await staticServer.close();
+      }
+    }
+  }, 30000);
+
+  it('morphs HTML and transformed SVG between layouts from local and remote navigation', async () => {
+    const deck = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-slide-morphs-'));
+    tmpRoots.push(deck);
+    await fs.mkdir(path.join(deck, 'slides'));
+    await fs.writeFile(path.join(deck, 'theme.css'), `
+:root { --presso-morph-duration: 1400ms; }
+body[data-current-slide="1"] .presso-slide.is-active [data-morph="html"] { margin-left: 160px; }
+`);
+    await fs.writeFile(path.join(deck, 'slides/001-first.md'), `---
+layout: statement
+---
+# First
+
+<svg width="420" height="210" viewBox="-20 30 200 100" style="justify-self:start">
+  <g data-morph="group" transform="translate(12 4)" style="translate:18px 0">
+    <rect data-morph="shape" x="11" y="42" width="34" height="22" transform="rotate(12 28 53)"/>
+    <line data-morph="rule" x1="14" y1="90" x2="68" y2="90" stroke="black"/>
+  </g>
+  <g data-morph="build-group">
+    <rect class="morph-paint" x="20" y="106" width="40" height="14"/>
+  </g>
+  <g data-morph="build-text">
+    <text x="95" y="116"><tspan class="morph-paint">Label</tspan></text>
+  </g>
+</svg>
+
+<div data-morph="html" style="width:140px;height:50px;transform:rotate(10deg);transform-origin:75% 25%">First card</div>
+<div data-morph="pending" style="width:100px;height:30px">Visible on first slide</div>
+`);
+    await fs.writeFile(path.join(deck, 'slides/002-second.md'), `---
+layout: demo
+vars:
+  presso-morph-duration: 2s
+  presso-morph-easing: linear
+---
+# Second
+
+<svg width="340" height="240" viewBox="100 -20 160 120" style="justify-self:start;margin-left:540px">
+  <g data-morph="group" transform="scale(1.1 .9)">
+    <rect data-morph="shape" x="120" y="12" width="53" height="38" transform="translate(-5 3) rotate(17 146 31)" style="translate:12px 5px;rotate:6deg;scale:1.1"/>
+    <line data-morph="rule" x1="104" y1="76" x2="212" y2="76" stroke="black"/>
+  </g>
+  <g data-morph="build-group">
+    <g>
+      <rect class="morph-paint" x="116" y="80" width="40" height="14"/>
+      <rect data-build-item data-build-step="1" x="228" y="80" width="25" height="14"/>
+    </g>
+  </g>
+  <g data-morph="build-text">
+    <text x="144" y="63"><tspan class="morph-paint">Label</tspan><tspan data-build-item data-build-step="1" x="230">Pending</tspan></text>
+  </g>
+</svg>
+
+<div data-morph="html" style="width:220px;height:65px;transform:rotate(-15deg)">Second card</div>
+<div id="duplicate" data-morph="html" style="width:100px;height:30px">Duplicate</div>
+<div id="pending" data-morph="pending" data-build-item data-build-step="1" style="width:100px;height:30px">Pending</div>
+`);
+    const devServer = await startDevServer(deck);
+    let browser: Browser | undefined;
+    try {
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ viewport: { width: 1000, height: 630 }, reducedMotion: 'no-preference' });
+      await page.goto(devServer.origin, { waitUntil: 'domcontentloaded' });
+      await expectSlideNavigation(page, 0, 'start');
+      const active = page.locator('.presso-slide.is-active');
+      const names = ['group', 'shape', 'rule', 'html', 'build-group', 'build-text'];
+      const measure = () => active.evaluate((slide, names) => names.map((name) => {
+        const element = slide.querySelector(`[data-morph="${name}"]`)!;
+        return (element.querySelector('.morph-paint') ?? element).getBoundingClientRect().toJSON();
+      }), names);
+      const readMorph = () => active.evaluate((slide, names) => {
+        const targets = names.map((name) => {
+          const element = slide.querySelector(`[data-morph="${name}"]`)!;
+          const animation = element.getAnimations().find(({ effect }) => (effect as KeyframeEffect | null)?.target === element);
+          if (!animation) throw new Error(`Missing animation for ${name}`);
+          animation.pause();
+          animation.currentTime = 0;
+          return { name, element, paint: element.querySelector('.morph-paint') ?? element, animation };
+        });
+        const starts = targets.map(({ name, element, paint, animation }) => {
+          const start = paint.getBoundingClientRect().toJSON();
+          const { duration, easing } = (animation.effect as KeyframeEffect).getTiming();
+          const viewport = (element as SVGGraphicsElement).ownerSVGElement?.getBoundingClientRect();
+          const outsideViewport = viewport !== undefined && (start.right < viewport.left || start.left > viewport.right);
+          const hitTest = document.elementsFromPoint(start.left + start.width / 2, start.top + start.height / 2).includes(element);
+          return { name, start, duration, easing, outsideViewport, hitTest };
+        });
+        for (const { animation } of targets) animation.currentTime = Number(animation.effect?.getTiming().duration) - 0.01;
+        const nearEnds = targets.map(({ paint }) => paint.getBoundingClientRect().toJSON());
+        for (const { animation } of targets) animation.finish();
+        return starts.map((frame, index) => ({
+          ...frame, nearEnd: nearEnds[index], end: targets[index]!.paint.getBoundingClientRect().toJSON()
+        }));
+      }, names);
+      const expectSameFrame = (name: string, actual: DOMRect, expected: DOMRect) => {
+        // The browser rounds glyph metrics separately at the two SVG viewport scales.
+        const tolerance = name === 'build-text' ? 2 : 1;
+        for (const edge of ['left', 'top', 'width', 'height'] as const) {
+          expect(Math.abs(actual[edge] - expected[edge]), `${name} ${edge}`).toBeLessThan(tolerance);
+        }
+      };
+      const first = await measure();
+      expect(await active.evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+
+      await page.keyboard.press('ArrowRight');
+      await expectSlideNavigation(page, 1, 'forward');
+      const forward = await readMorph();
+      for (const [index, { name, start, nearEnd, end, duration, easing }] of forward.entries()) {
+        expectSameFrame(name, start, first[index]);
+        expectSameFrame(name, nearEnd, end);
+        expect(Math.abs(start.left - end.left)).toBeGreaterThan(5);
+        expect(duration).toBe(2000);
+        expect(easing).toBe('linear');
+      }
+      expect(forward.find(({ name }) => name === 'shape')).toMatchObject({ outsideViewport: true, hitTest: true });
+      expect(await active.locator('#duplicate').evaluate((item) => item.getAnimations().length)).toBe(0);
+      expect(await active.locator('#pending').evaluate((item) => item.getAnimations().length)).toBe(0);
+      await expectServerState(devServer.origin, 1);
+
+      const embed = await browser.newPage({ reducedMotion: 'no-preference' });
+      await embed.goto(`${devServer.origin}/embed`, { waitUntil: 'domcontentloaded' });
+      await expectSlideNavigation(embed, 1, 'start');
+      const embedded = embed.locator('.presso-slide.is-active');
+      expect(await embedded.evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+
+      const control = await browser.newPage();
+      await control.goto(`${devServer.origin}/control`, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(control, 1);
+      await control.locator('button[data-action="prev"]').click();
+      await expectSlideNavigation(page, 0, 'back');
+      const back = await readMorph();
+      for (const [index, { name, start, end, duration }] of back.entries()) {
+        expectSameFrame(name, start, forward[index]!.end);
+        expectSameFrame(name, end, first[index]);
+        expect(duration).toBe(1400);
+      }
+
+      await expectSlideNavigation(embed, 0, 'back');
+      await embed.emulateMedia({ reducedMotion: 'reduce' });
+      await embed.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      await embed.keyboard.press('ArrowRight');
+      await expectSlideNavigation(embed, 1, 'forward');
+      expect(await embedded.evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+      await embed.emulateMedia({ reducedMotion: 'no-preference' });
+      await embed.locator('body[data-motion="on"]').waitFor({ state: 'attached' });
+      await embed.keyboard.press('ArrowLeft');
+      await expectSlideNavigation(embed, 0, 'back');
+      expect(await embedded.locator('[data-morph="shape"]').evaluate((item) => item.getAnimations().length)).toBe(1);
+      await embed.emulateMedia({ reducedMotion: 'reduce' });
+      await embed.locator('body[data-motion="off"]').waitFor({ state: 'attached' });
+      expect(await embedded.evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+
+      const presenter = await browser.newPage();
+      await presenter.goto(`${devServer.origin}/presenter`, { waitUntil: 'domcontentloaded' });
+      await expectCurrentSlide(presenter, 0);
+      await presenter.locator('button[data-action="next"]').click();
+      await expectSlideNavigation(page, 1, 'forward');
+      expect(await active.locator('[data-morph="shape"]').evaluate((item) => item.getAnimations().length)).toBe(1);
+      await expectCurrentSlide(presenter, 1);
+      expect(await presenter.locator('.presso-slide.is-active').evaluate((slide) => slide.getAnimations({ subtree: true }).length)).toBe(0);
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await devServer.close();
+      }
+    }
+  }, 30000);
+
+  it('reports the first settled layout finding for each element and honors check opt-outs', async () => {
+    const fixture = path.resolve('test/fixtures/layout-check');
+    const cli = path.resolve('packages/server/dist/cli.js');
+    const run = (...flags: string[]) => new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
+      execFile(process.execPath, [cli, 'check', fixture, ...flags], { timeout: 20000 }, (error, stdout, stderr) => {
+        if (error && typeof error.code !== 'number') {
+          reject(error);
+          return;
+        }
+        resolve({ code: error ? Number(error.code) : 0, stdout, stderr });
+      });
+    });
+
+    const output = await run('--json');
+    expect(output.stderr).toBe('');
+    expect(output.code).toBe(1);
+    expect(JSON.parse(output.stdout)).toMatchObject([
+      { slideIndex: 1, slideId: 'edge', step: 1, kind: 'outside', element: 'svg g.markers', edge: 'left', pixels: 20 },
+      { slideIndex: 2, slideId: 'body', step: 0, kind: 'body-overflow', element: 'slide body', dimension: 'height', pixels: 30 },
+      { slideIndex: 3, slideId: 'heading', step: 0, kind: 'heading-overlap', element: 'div.details "Details"', heading: 'h2' },
+      { slideIndex: 5, slideId: 'flow', step: 0, kind: 'body-overflow', element: 'slide body', dimension: 'height', pixels: 20 },
+      { slideIndex: 6, slideId: 'oversized-flow', step: 0, kind: 'body-overflow', element: 'slide body', dimension: 'height', pixels: 60 }
+    ]);
+
+    const tolerant = await run('--json', '--tolerance=1000');
+    expect(tolerant).toEqual({ code: 0, stdout: '[]\n', stderr: '' });
+  }, 30000);
+
+  it('renders themed inline SVG builds in dev, static, presenter and printed output', async () => {
+    const deck = path.resolve('test/fixtures/inline-svg');
+    const output = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-inline-svg-'));
+    tmpRoots.push(output);
+    const staticServer = await serveStatic(await buildStatic(deck, output));
+    let devServer: Awaited<ReturnType<typeof startDevServer>> | undefined;
+    let browser: Browser | undefined;
+    try {
+      devServer = await startDevServer(deck);
+      const playwright = await import('playwright');
+      browser = await launchBrowser(playwright.chromium);
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      const drawing = page.locator('.presso-slide.is-active svg.diagram');
+      for (const origin of [staticServer.origin, devServer.origin]) {
+        await page.goto(origin, { waitUntil: 'domcontentloaded' });
+        await expectCurrentSlide(page, 0);
+        expect(await drawing.getAttribute('viewBox')).toBe('0 0 240 120');
+        expect(await drawing.getAttribute('aria-label')).toBe('Build line');
+        expect(await drawing.locator('image').getAttribute('href')).toBe(`${origin === devServer.origin ? '/' : ''}assets/tiny.svg?palette=base#mark`);
+        expect(await drawing.locator('.dot').evaluate((item) => getComputedStyle(item).fill)).toBe('rgb(21, 123, 97)');
+        expect(await page.evaluate(() => Reflect.has(window, 'svgScriptRan'))).toBe(false);
+        expect(await drawing.locator('.end').evaluate((item) => getComputedStyle(item).stroke)).toBe('rgb(33, 44, 55)');
+        expect(await page.locator('svg .embedded-ink').evaluateAll((shapes) => shapes.map((shape) => getComputedStyle(shape).fill)))
+          .toEqual(['rgb(255, 0, 0)', 'rgb(0, 0, 255)']);
+        expect(await drawing.evaluate((svg) => getComputedStyle(svg).getPropertyValue('--svg-root-selector').trim())).toBe('red');
+        expect(await drawing.locator('.embedded-ink').evaluate((shape) => {
+          const style = getComputedStyle(shape);
+          return [style.opacity, style.animationTimingFunction];
+        })).toEqual(['0.25', 'linear']);
+        const animationNames = await page.locator('svg .embedded-ink').evaluateAll((shapes) => shapes.map((shape) => getComputedStyle(shape).animationName));
+        expect(new Set(animationNames).size).toBe(2);
+        expect(animationNames.every((name) => name.startsWith('presso-svg-'))).toBe(true);
+        const paints = await page.locator('svg [data-svg-id="paint0"]').evaluateAll((gradients) => gradients.map((gradient) => ({
+          id: gradient.id,
+          color: gradient.querySelector('stop')?.getAttribute('stop-color'),
+          fill: gradient.closest('svg')?.querySelector('circle[fill*="url"]')?.getAttribute('fill')
+        })));
+        expect(paints.map(({ color }) => color)).toEqual(['#157b61', '#b91716']);
+        expect(new Set(paints.map(({ id }) => id)).size).toBe(2);
+        for (const { id, fill } of paints) expect(fill).toContain('#' + id);
+        const visibility = () => drawing.locator('[data-build-item]').evaluateAll((items) => (
+          items.map((item) => getComputedStyle(item).visibility)
+        ));
+        expect(await visibility()).toEqual(['hidden', 'hidden']);
+        for (const [index, buildStep] of [[0, 1], [0, 2], [1, 0]]) {
+          const update = origin === devServer.origin ? page.waitForResponse((response) => (
+            new URL(response.url()).pathname === '/state' && response.request().method() === 'POST'
+          ), { timeout: 5000 }) : undefined;
+          await page.keyboard.press('ArrowRight');
+          if (update) expect(await (await update).json()).toMatchObject({ index, buildStep });
+          await expectCurrentSlide(page, index!);
+          await expectCurrentBuildStep(page, buildStep!);
+          if (index === 0) expect(await visibility()).toEqual(buildStep === 1 ? ['visible', 'hidden'] : ['visible', 'visible']);
+          else {
+            expect(await page.locator('.second-diagram .embedded-ink').evaluate((item) => getComputedStyle(item).opacity)).toBe('0.8');
+            const href = await page.locator('.published-diagram image').getAttribute('href');
+            expect(href).toBe(`${origin === devServer.origin ? '/' : ''}diagrams/swatch.svg?variant=red#ink`);
+            expect((await page.request.get(new URL(href!, page.url()).href)).ok()).toBe(true);
+          }
+        }
+      }
+
+      for (const route of ['/embed/', '/presenter/']) {
+        await page.goto(`${staticServer.origin}${route}`, { waitUntil: 'domcontentloaded' });
+        await expectCurrentSlide(page, 0);
+        expect(await drawing.count()).toBe(1);
+      }
+      const preview = page.locator('[data-next-preview] svg.second-diagram');
+      expect(await preview.evaluate((svg) => {
+        const gradient = svg.querySelector('linearGradient')!;
+        return {
+          definitions: document.querySelectorAll('#' + CSS.escape(gradient.id)).length,
+          referencesGradient: svg.querySelector('circle')!.getAttribute('fill')!.includes('#' + gradient.id),
+          embedded: getComputedStyle(svg.querySelector('.embedded-ink')!).fill,
+          animation: getComputedStyle(svg.querySelector('.embedded-ink')!).animationName
+        };
+      })).toEqual({
+        definitions: 1, referencesGradient: true, embedded: 'rgb(0, 0, 255)', animation: 'presso-svg-1-0-preview-animation-1'
+      });
+
+      for (const route of ['/print/slides/', '/print/handout/', '/transcript/']) {
+        await page.goto(`${staticServer.origin}${route}`);
+        const printed = page.locator('svg.diagram');
+        expect(await printed.locator('.end').evaluate((item) => getComputedStyle(item).visibility)).toBe('visible');
+        const prefix = route.startsWith('/print/') ? '../../' : '../';
+        expect(await printed.locator('.external').getAttribute('fill')).toContain(prefix + 'assets/palette.svg#shade');
+        const stylesheet = await printed.locator('style').textContent();
+        expect(stylesheet).toContain(prefix + 'assets/palette.svg#fx');
+        expect(stylesheet).toContain(prefix + 'assets/extra.css');
+        const href = await page.locator('.published-diagram image').getAttribute('href');
+        expect(href).toBe(prefix + 'diagrams/swatch.svg?variant=red#ink');
+        expect((await page.request.get(new URL(href!, page.url()).href)).ok()).toBe(true);
+      }
+      const transcript = await fs.readFile(path.join(output, 'transcript.md'), 'utf8');
+      expect(transcript).toContain('class="authored-diagram diagram"');
+      expect(transcript).toContain('class="end"');
+      expect(transcript).not.toContain('::svg{');
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        await Promise.all([staticServer.close(), devServer?.close()]);
+      }
+    }
+  }, 30000);
 
   it('syncs controller state with the deck and presenter over the dev server', async () => {
     const devServer = await startDevServer();

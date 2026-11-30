@@ -250,6 +250,7 @@ pipeline:
 | `backgroundFit` | Legacy shorthand for image background sizing | Runtime background sizing |
 | `vars` | Map of CSS custom property names to strings or numbers | Per-slide theme settings |
 | `time` | `"6:00"` or `"00:06:00"` | Timing interpolation and presenter view |
+| `check` | `false` | Layout check omission |
 | `transcript` | `false` | Transcript export omission |
 | `transcriptVisual` | Asset path, `true`, or `false` | Transcript visual selection |
 | `transcriptBody` | `true`, `false`, or `statement` | Transcript body inclusion |
@@ -548,10 +549,179 @@ fragment:
 :::
 ```
 
-Static HTML presentation routes keep interactive builds. Notes, transcript,
-print, PDF, and manifest outputs render the fully built slide content.
+Use `as="group"` to reveal a fragment and its contents on one click. Add
+`stagger` to space the arrivals of its direct children. When the group is a
+single list, the delay applies to each top-level list item. The first item
+appears immediately unless the group itself has a delay.
+
+```markdown
+:::fragment{as="group" stagger="1.5s"}
+- Why the system exists
+- What is already decided
+- What must stay consistent
+:::
+```
+
+Groups without an explicit `stagger` use `--presso-build-stagger` from the
+slide or `:root`, with a default of `0s`. An explicit stagger takes precedence.
+`stagger` is only valid with `as="group"`.
+
+The group sets one build boundary for everything inside it. To time or end
+the group as a whole, put `delay` or `until` on the fragment.
+
+Use `delay` to offset the arrival of each item a fragment creates. For a
+group, this offsets the whole sequence. On hand-written build items, use
+`data-build-delay` directly.
+
+```markdown
+:::fragment{delay="1.3s"}
+Show the result after the explanation.
+:::
+```
+
+```html
+<svg viewBox="0 0 240 80">
+  <text x="10" y="25" data-build-item data-build-step="2">New commit</text>
+  <text x="10" y="60" data-build-item data-build-step="2" data-build-delay="1.3s">Review</text>
+</svg>
+```
+
+Times use non-negative seconds or milliseconds such as `1.5s` or `400ms`.
+Delays and stagger never add steps. Going back hides items immediately. In
+the presenter view, print and reduced-motion sessions, the whole step appears
+together.
+
+Presso sets the start delay while the theme controls transition properties,
+duration and easing. Include `visibility 0s` in a custom build transition to
+keep delayed items hidden from interaction and assistive technology until
+they start to appear.
+
+Use `until` to hide a fragment's items from that step onward. Here the status
+appears at step 1 and disappears at step 3.
+
+```markdown
+:::fragment{until="3"}
+Draft ready for review.
+:::
+```
+
+Static HTML presentation routes keep interactive builds. Print, PDF, handouts,
+and the HTML transcript show the final step of a ranged build.
+
+### Morphs Between Slides
+
+Give an element the same `data-morph` name on two slides. On navigation, the
+new element starts at the previous element's on-screen rectangle before it
+moves and resizes into place.
+
+```html
+<!-- One slide -->
+<svg viewBox="0 0 600 300">
+  <rect data-morph="build" x="260" y="130" width="168" height="104"/>
+</svg>
+
+<!-- The next slide uses a different viewBox -->
+<svg viewBox="0 0 300 360">
+  <rect data-morph="build" x="0" y="170" width="150" height="90"/>
+</svg>
+```
+
+- Morphs work on HTML boxes and inline SVG graphics in the deck and embed
+  views. They follow navigation in both directions, including remote moves.
+- A name uses the first matching element on each slide. Morphs skip elements
+  hidden by a build step. When there is no visible match, the new element
+  appears in place.
+- Set `--presso-morph-duration` (default `600ms`) and `--presso-morph-easing`
+  on the deck or slide to change timing. Reduced motion and initial loads
+  show the destination immediately.
+- Colour, opacity and text switch at the cut. Text can stretch while a box
+  changes shape. Separate text and box targets help when that matters.
+- Keep the target free of other entry animations. Use transformable HTML
+  boxes with a two-dimensional `transform` inside the standard slide scale.
+  SVG targets can be shapes or groups inside a viewport. Straight lines can
+  morph when both lines have a zero size on the same axis.
+
+This slide overrides the timing inherited from the theme.
+
+```yaml
+vars:
+  presso-morph-duration: 450ms
+  presso-morph-easing: ease-in-out
+```
 
 ### Charts And SVG
+
+Use `::svg` to inline a drawing from a deck-relative file. The theme can
+style the drawing's elements and its build attributes work like raw HTML.
+
+```markdown
+::svg{src="./assets/build-diagram.svg" class="build-diagram" title="A draft moves to review"}
+```
+
+The directive keeps the drawing's `viewBox` and drops root `width` and
+`height` attributes so the theme can size it. The `class` is added to the
+root. `title` supplies an image label when the drawing has none. Author
+builds using `data-build-item` and `data-build-step` inside the file.
+Print, PDF and transcripts include the finished drawing. A missing file
+stops the build and identifies the slide and path.
+
+SVG resource links are resolved from the drawing's directory. Each
+inline drawing gets unique IDs for its gradients, masks and local
+references and scopes embedded CSS selectors to that drawing. CSS imported
+with `@import` uses the document cascade. Target elements by classes or by
+their original ID in `data-svg-id` when writing a deck theme. For a
+standalone Markdown transcript, give the SVG its own fill and stroke
+defaults and use a Markdown renderer that permits inline SVG. With
+`baseUrl` set, the Markdown transcript uses it for deck-relative SVG resources.
+
+#### Share One Drawing Across Slides
+
+Mark optional elements or groups with `data-part` in the SVG file.
+
+```xml
+<svg viewBox="0 0 900 400" xmlns="http://www.w3.org/2000/svg">
+  <g><rect x="40" y="60" width="160" height="80" fill="#e5e2ff"/><text x="60" y="108">Build</text></g>
+  <g><rect x="300" y="60" width="160" height="80" fill="#e5e2ff"/><text x="320" y="108">Tests</text></g>
+  <g data-part="review"><rect x="300" y="220" width="160" height="80" fill="#e5e2ff"/><text x="320" y="268">Review</text></g>
+  <g data-part="gate"><rect x="560" y="60" width="160" height="80" fill="#e5e2ff"/><text x="580" y="108">Gate</text></g>
+</svg>
+```
+
+Use the file with a different selection on each slide.
+
+```markdown
+::svg{src="./assets/loop.svg" class="diagram" show=""}
+```
+
+```markdown
+::svg{src="./assets/loop.svg" class="diagram" steps="review=1"}
+```
+
+```markdown
+::svg{src="./assets/loop.svg" class="diagram" show="review" steps="gate=1"}
+```
+
+The first slide starts with Build and Tests. The second adds Review on the
+first click. The third starts with Review and adds Gate on the first click.
+Unlabelled artwork outside named parts appears on arrival. Artwork inside a
+named part follows that part's timing. Leave the selection attributes out to
+use the entire file with its authored builds.
+
+A name can appear on several elements. Every matching element follows the
+same selection and keeps its position in the SVG's drawing order. Selecting
+a nested part preserves the parent transforms. Selected parts can reveal
+independently when their parents also have timing.
+Referenced SVG definitions such as gradients and clip paths stay with the
+drawing, including when they sit inside an unselected group.
+Stylesheets without a part name still apply to selected artwork. If a
+selected SVG `use` needs an omitted source shape, Presso keeps the source
+as a definition for the instance.
+
+Add `until="review=3"` to hide Review from step 3 onward. An `until` entry
+on its own includes the part from arrival. It can also accompany `show` or
+`steps`. Use `show` or `steps` for a given name in one directive. `steps`
+and `until` use positive whole step numbers and count toward the slide's
+builds. Unknown names stop the build and list the available parts.
 
 For SVG or chart-heavy slides:
 
@@ -583,6 +753,26 @@ fragment on the same step appear together.
 Use positive whole numbers within JavaScript's safe integer range. Elements
 with other step values stay visible from step zero. Only slide body elements
 contribute build steps.
+
+Add `data-build-until` to hide an item starting at that step. Both boundaries
+count towards the slide's build steps. With no `data-build-step`, the item is
+visible on arrival. In this diagram the draft label appears first and step 2
+replaces it with the review label.
+
+```html
+<svg viewBox="0 0 600 200">
+  <text x="20" y="40" data-build-item data-build-until="2">Draft</text>
+  <circle cx="300" cy="100" r="30" data-build-item data-build-step="1"/>
+  <text x="20" y="40" data-build-item data-build-step="2">Reviewed</text>
+</svg>
+```
+
+Use a positive safe integer for `data-build-until`. An item with
+`data-build-step="2" data-build-until="4"` is visible during steps 2 and 3.
+
+For intentional bleed, put `data-check="off"` on the element to skip it and
+its contents when running `presso check`. To skip the whole slide, set
+`check: false` in the slide frontmatter.
 
 Rules:
 

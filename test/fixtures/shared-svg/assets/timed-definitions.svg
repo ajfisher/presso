@@ -1,0 +1,10 @@
+<svg viewBox="0 0 240 120" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="source"><rect data-part="detail" width="40" height="40" fill="red"/></g>
+    <pattern id="tile" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect data-part="detail" width="10" height="10" fill="blue"/>
+    </pattern>
+  </defs>
+  <use href="#source" class="copied-detail" x="40" y="20"/>
+  <rect x="120" y="20" width="40" height="40" fill="url(#tile)"/>
+</svg>

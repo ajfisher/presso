@@ -5,7 +5,7 @@ import { startDevServer } from './server.js';
 import { addSlide, buildStatic, createDeck, deploy, exportPdf, exportPdfs, exportTranscript, migrateRevealDeck, orderAppend, orderCheck, orderInit } from './commands.js';
 import { parsePublishArgs, publishS3 } from './publish.js';
 import { deckStatsCommand } from './stats.js';
-import { exportSnapshots, resolvePdfLayout } from '@ajfisher/presso-export';
+import { checkDeck, exportSnapshots, resolvePdfLayout, type DeckCheckFinding } from '@ajfisher/presso-export';
 import { resolveTranscriptProfile, type TranscriptProfile } from '@ajfisher/presso-runtime';
 
 const [, , command, ...args] = process.argv;
@@ -35,6 +35,10 @@ async function main(command = 'help', args: string[]): Promise<void> {
   }
   if (command === 'stats') {
     console.log(await deckStatsCommand(args));
+    return;
+  }
+  if (command === 'check') {
+    await runCheck(args);
     return;
   }
   if (command === 'pdf') {
@@ -216,6 +220,37 @@ async function runSnapshot(args: string[]): Promise<string> {
   return outputs.map((output) => path.isAbsolute(outDir) ? output : path.relative(process.cwd(), output)).join('\n');
 }
 
+async function runCheck(args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true, options: { tolerance: { type: 'string' }, json: { type: 'boolean' } }
+  });
+  if (positionals.length > 1) throw new Error('Expected at most one deck directory for presso check.');
+  const tolerance = values.tolerance === undefined ? 2 : Number(values.tolerance.trim() || 'NaN');
+  const findings = await checkDeck(path.resolve(positionals[0] ?? '.'), tolerance);
+  if (values.json) {
+    console.log(JSON.stringify(findings, null, 2));
+  } else {
+    const indexWidth = Math.max(1, ...findings.map(({ slideIndex }) => String(slideIndex).length));
+    const idWidth = Math.max(0, ...findings.map(({ slideId }) => slideId.length));
+    for (const finding of findings) {
+      const index = String(finding.slideIndex).padStart(indexWidth);
+      console.log(`${index} ${finding.slideId.padEnd(idWidth)}  step ${finding.step}  ${describeFinding(finding)}`);
+    }
+    const slides = new Set(findings.map(({ slideIndex }) => slideIndex));
+    if (findings.length) console.log('');
+    console.log(`${findings.length} ${findings.length === 1 ? 'finding' : 'findings'} in ${slides.size} ${slides.size === 1 ? 'slide' : 'slides'}`);
+  }
+  process.exitCode = findings.length ? 1 : 0;
+}
+
+function describeFinding(finding: DeckCheckFinding): string {
+  const { element } = finding;
+  const pixels = `${Number(finding.pixels.toPrecision(4))}px`;
+  if (finding.kind === 'outside') return `${element} extends ${pixels} past the ${finding.edge} edge`;
+  if (finding.kind === 'heading-overlap') return `${element} overlaps ${finding.heading} by ${pixels}`;
+  return `${element} is ${pixels} ${finding.dimension === 'height' ? 'taller' : 'wider'} than its visible area`;
+}
+
 function requireValue(args: string[], index: number, flag: string): string {
   const value = args[index];
   if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value.`);
@@ -227,6 +262,7 @@ function printHelp(): void {
   presso dev [deckDir] [--port=3030]
   presso build [deckDir]
   presso stats [deckDir] [--wpm=130] [--min-words=11] [--json]
+  presso check [deckDir] [--tolerance=2] [--json]
   presso pdf [deckDir] [--layout=slides|notes|speaker|handout] [--all] [--out=file.pdf]
   presso snapshot [deckDir] [--steps=all] [--slides=ids-or-ranges] [--scale=2] [--motion] [--settle=10000] [--sheet] [--out=dir]
   presso transcript [deckDir] [--profile=full|notes|notes-visuals] [--fragment] [--out=file.md]

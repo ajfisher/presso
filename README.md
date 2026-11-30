@@ -158,6 +158,35 @@ as a clock value such as `"16:00"` or a number of seconds.
 Slides with at least two build steps are flagged when their words per advance
 fall below `--min-words`. Use `--json` for the same metrics in scripts.
 
+## Layout Checks
+
+```bash
+presso check [deckDir] [--tolerance=2] [--json]
+```
+
+`presso check` opens the deck headlessly with reduced motion and checks the
+settled layout at step zero and every build step. Each finding includes the
+zero-based slide index, slide ID, first failing step and distance in pixels.
+The command exits with `1` when it finds a problem and `0` for a clean deck.
+Use `--json` to get the findings as an array.
+
+```text
+1 edge          step 1  svg g.markers extends 20px past the left edge
+2 body          step 0  slide body is 38px taller than its visible area
+3 heading       step 0  div.details "Details" overlaps h2 by 18px
+
+3 findings in 3 slides
+```
+
+The checks cover boxes crossing the slide edge, scroll overflow in the slide
+body, and a heading overlapping a sibling block. SVG shapes and text are
+included. Hidden builds, `aria-hidden` content and slide backgrounds are
+skipped. The default tolerance is two pixels.
+
+For intentional bleed, put `data-check="off"` on the element and its subtree.
+For a whole slide that manages its own canvas, set `check: false` in its
+frontmatter.
+
 ## PDF, Snapshot, And Transcript Export
 
 `presso pdf` exports slide-sized PDFs from the same print routes used in browser previews.

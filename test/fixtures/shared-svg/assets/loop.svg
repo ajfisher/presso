@@ -1,0 +1,25 @@
+<svg viewBox="0 0 900 400" xmlns="http://www.w3.org/2000/svg">
+  <path class="edge" d="M 200 100 H 300"/>
+  <g class="base" data-build-item="" data-build-step="4">
+    <rect x="40" y="60" width="160" height="80"/>
+    <text x="60" y="108">Build</text>
+  </g>
+  <g class="base">
+    <rect x="300" y="60" width="160" height="80"/>
+    <text x="320" y="108">Tests</text>
+  </g>
+  <g data-part="cluster" class="cluster" transform="translate(12 6)">
+    <rect class="cluster-border" x="290" y="200" width="200" height="110"/>
+    <g data-part="review" class="review-node">
+      <path d="M 380 140 V 220"/>
+      <rect x="300" y="220" width="160" height="80"/>
+      <text x="320" y="268">Review</text>
+    </g>
+  </g>
+  <g data-part="gate" class="gate-node">
+    <rect x="560" y="60" width="160" height="80"/>
+    <text x="580" y="108">Gate</text>
+  </g>
+  <text data-part="review" class="review-label" x="320" y="340">Ready for review</text>
+  <g data-part="wrapper"><rect data-part="child" x="720" y="60" width="60" height="80"/></g>
+</svg>

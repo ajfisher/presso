@@ -1,0 +1,16 @@
+<svg viewBox="0 0 240 120" xmlns="http://www.w3.org/2000/svg">
+  <g data-part="intro">
+    <title id="label">Pipeline</title>
+    <desc id="detail">The build and review pipeline.</desc>
+    <defs>
+      <linearGradient id="shade"><stop stop-color="red"/></linearGradient>
+    </defs>
+    <rect id="source" width="75" height="45" fill="url(#shade)"/>
+    <rect id="intro-art" x="90" width="75" height="45"/>
+  </g>
+  <use data-part="stable" href="#source" role="img" aria-labelledby="label" aria-describedby="detail"/>
+  <rect id="old-shape" data-part="standalone" x="100" width="75" height="45">
+    <title id="standalone-title">Queued build</title>
+  </rect>
+  <rect data-part="stable" role="img" aria-labelledby="standalone-title" x="100" y="50" width="75" height="45"/>
+</svg>
