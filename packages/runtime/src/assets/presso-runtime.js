@@ -31,7 +31,7 @@
   const canEditSlides = Boolean(serverSync && editing.enabled && editing.slideEndpoint && (mode === 'deck' || mode === 'presenter'));
   const canCreateSlides = Boolean(canEditSlides && editing.createEndpoint);
   let controllerUrls = Array.isArray(config.controlUrls) ? config.controlUrls : [];
-  const channel = 'BroadcastChannel' in window ? new BroadcastChannel('presso') : null;
+  const channel = !serverSync && 'BroadcastChannel' in window ? new BroadcastChannel('presso') : null;
   const notesSizeKey = 'presso:presenter-notes-size';
   const timerStartKey = 'presso:presenter-started-at';
   const teleprompterEnabledKey = 'presso:teleprompter-enabled';
@@ -78,6 +78,14 @@
   let editSaving = false;
   let editCreating = false;
   let swipeGesture = null;
+  let rehearsal;
+  let stateWrites = Promise.resolve();
+  let pendingStateWrites = 0;
+  let pendingStateAck;
+  let receivedState;
+  let deferredState;
+  let hasAppliedServerState = false;
+  let serverEvents;
   if (mode === 'presenter') {
     sessionStorage.setItem(timerStartKey, String(presenterStart));
     setPresenterNotesSize(presenterNotesSize);
@@ -118,6 +126,7 @@
     updateStateViews(source === 'init' || previousIndex !== index);
     localStorage.setItem('presso:index', String(index));
     localStorage.setItem('presso:buildStep', String(buildStep));
+    if (delta !== 0) rehearsal?.visit(slideMetadata[index]);
     if (source === 'local') {
       const position = delta !== 0 && nav === 'jump' ? { buildStep, index, nav } : { buildStep, index };
       channel?.postMessage(position);
@@ -313,7 +322,7 @@
   }
 
   async function saveSlideEditor() {
-    if (!canEditSlides || editSaving || editCreating || editCurrentIndex === null) return;
+    if (!canEditSlides || editSaving || editCreating || editCurrentIndex === null || rehearsal?.capturing) return;
     setEditSaving(true);
     setEditError('');
     try {
@@ -337,7 +346,7 @@
   }
 
   async function createSlideFromEditor() {
-    if (!canCreateSlides || editSaving || editCreating) return;
+    if (!canCreateSlides || editSaving || editCreating || rehearsal?.capturing) return;
     if (editHasChanges() && !window.confirm('Create a new slide and discard unsaved edits?')) return;
     setEditCreating(true);
     setEditError('');
@@ -1239,18 +1248,32 @@
   function postState(next, extra = {}) {
     if (!serverSync || !canNavigateSlides) return Promise.resolve();
     setSyncStatus('Syncing');
-    return fetch('/state', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ buildStep, index: next, ...extra })
-    })
-      .then(async (response) => {
+    const updateId = crypto.getRandomValues(new Uint32Array(3)).join('-');
+    const body = JSON.stringify({ buildStep, index: next, ...extra, updateId });
+    pendingStateWrites += 1;
+    // Send rapid local advances in the order they were displayed.
+    stateWrites = stateWrites.then(async () => {
+      const acknowledged = Promise.withResolvers();
+      pendingStateAck = { updateId, resolve: acknowledged.resolve };
+      const request = fetch('/state', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body,
+        signal: AbortSignal.timeout(5000)
+      }).then(async (response) => {
         if (!response.ok) throw new Error('State update failed');
-        const state = await response.json();
-        setSyncStatus('Synced');
-        applyServerState(state, 'server');
-      })
-      .catch(() => setSyncStatus('Offline'));
+        receiveServerState(await response.json());
+      });
+      // A matching server event confirms the write even if the HTTP reply is delayed.
+      await Promise.race([request, acknowledged.promise]);
+      setSyncStatus('Synced');
+    }).catch(() => setSyncStatus('Offline')).finally(() => {
+      pendingStateAck = undefined;
+      pendingStateWrites -= 1;
+      if (pendingStateWrites === 0 && deferredState) {
+        applyServerState(deferredState);
+        deferredState = undefined;
+      }
+    });
+    return stateWrites;
   }
 
   function postCommand(command) {
@@ -1273,15 +1296,19 @@
       setSyncStatus('Unsupported');
       return;
     }
+    serverEvents?.close();
     const events = new EventSource('/events');
-    let awaitingInitialState = true;
-    events.addEventListener('open', () => setSyncStatus('Synced'));
+    serverEvents = events;
+    let awaitingSnapshot = true;
+    events.addEventListener('open', () => {
+      awaitingSnapshot = true;
+      setSyncStatus('Synced');
+    });
     events.addEventListener('state', (event) => {
       setSyncStatus('Synced');
       if (!canNavigateSlides) return;
-      const source = awaitingInitialState && nav === 'start' ? 'init' : 'remote';
-      awaitingInitialState = false;
-      applyServerState(JSON.parse(event.data), source);
+      receiveServerState(JSON.parse(event.data), awaitingSnapshot);
+      awaitingSnapshot = false;
     });
     events.addEventListener('command', (event) => {
       const command = JSON.parse(event.data);
@@ -1290,20 +1317,44 @@
         showFullscreenPrompt('enter');
       }
     });
-    events.addEventListener('reload', () => location.reload());
+    events.addEventListener('reload', reloadDeck);
     events.addEventListener('slide-created', () => {
       // The creating page records the new slide in its URL before reloading.
-      if (!editCreating) location.reload();
+      if (!editCreating) reloadDeck();
     });
     events.addEventListener('error', () => setSyncStatus('Reconnecting'));
   }
 
-  function applyServerState(state, source) {
+  function reloadDeck() {
+    if (!rehearsal?.deferReload()) location.reload();
+  }
+
+  function receiveServerState(state, snapshot = false) {
+    if (pendingStateAck?.updateId === state.updateId) pendingStateAck?.resolve();
+    if (receivedState?.session === state.session && receivedState) {
+      if (state.revision < receivedState.revision || (state.revision === receivedState.revision && !snapshot)) return;
+    }
+    receivedState = state;
+    // Older echoes must not rewind a newer, already visible local advance.
+    if (pendingStateWrites > 0) deferredState = state;
+    else applyServerState(state);
+  }
+
+  function applyServerState(state) {
     if (typeof state.fullscreen === 'boolean') {
       presentationFullscreen = state.fullscreen;
       updateFullscreenViews();
     }
-    if (Number.isFinite(Number(state.index))) setIndex(Number(state.index), source, state.buildStep ?? 0, state.nav);
+    const next = Number(state.index);
+    if (!Number.isFinite(next)) return;
+    if (rehearsal?.capturing && state.slideId && slideMetadata[next]?.id !== state.slideId) {
+      rehearsal.interruptTimeline();
+      return;
+    }
+    const source = !hasAppliedServerState && nav === 'start' ? 'init' : 'remote';
+    hasAppliedServerState = true;
+    setIndex(next, source, state.buildStep ?? 0, state.nav);
+    rehearsal?.enableCapture();
   }
 
   function showFullscreenPrompt(mode) {
@@ -1415,6 +1466,8 @@
   }
 
   document.addEventListener('keydown', (event) => {
+    if (document.querySelector('[data-rehearsal][open]')) return;
+    if (event.key === ' ' && event.target instanceof Element && event.target.closest('[data-control-row="rehearsal"] button')) return;
     if (isEditOpen()) {
       if (trapEditFocus(event)) return;
       if ((event.metaKey || event.ctrlKey) && ['1', '2', '3', '4'].includes(event.key)) {
@@ -1591,7 +1644,7 @@
   });
 
   document.addEventListener('dblclick', (event) => {
-    if (!canEditSlides || isEditableTarget(event.target)) return;
+    if (!canEditSlides || isEditableTarget(event.target) || rehearsal?.capturing) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest('.presso-slide.is-active')) return;
     event.preventDefault();
@@ -1641,8 +1694,17 @@
   } else {
     connectServerEvents();
   }
+  if (serverSync) window.addEventListener('online', connectServerEvents);
   if (mode === 'presenter') {
     window.setInterval(updatePresenterTimer, 1000);
+  }
+  if (config.rehearsalDeckId) {
+    import('./presso-rehearsal.js').then(({ setupRehearsal }) => {
+      rehearsal = setupRehearsal(config.rehearsalDeckId, slideMetadata, () => index);
+      if (receivedState) rehearsal.enableCapture();
+    }).catch(() => {
+      document.querySelector('[data-rehearsal-status]').textContent = 'Rehearsal controls could not load.';
+    });
   }
   document.addEventListener('visibilitychange', () => {
     if (wakeLockRequested && document.visibilityState === 'visible' && !isWakeLockActive()) requestWakeLock();
