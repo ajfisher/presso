@@ -15,7 +15,6 @@ export function previewTimingTargets(deck: Deck, slideIds: string[], targets: Re
     throw new Error('The slide order has changed since this rehearsal. Capture timings from the current deck before applying them.');
   }
 
-  const revision = createHash('sha256').update(JSON.stringify([deck.slides.map(({ id, time }) => [id, time]), [...targets]])).digest('hex');
   const changes = new Map<string, string>();
   const proposed = deck.slides.map((slide) => {
     const seconds = targets.get(slide.id);
@@ -40,14 +39,17 @@ export function previewTimingTargets(deck: Deck, slideIds: string[], targets: Re
     }
     previous = { title: slide.title, seconds };
   }
-  const projected = applyTiming(proposed);
+  const projected = conflict ? undefined : applyTiming(proposed);
   const rows = deck.slides.map((slide, index) => ({
     id: slide.id,
     authored: slide.time ?? null,
     current: slide.targetTimeSeconds ?? null,
-    proposed: projected[index]!.targetTimeSeconds ?? null,
+    proposed: (projected ? projected[index]!.targetTimeSeconds : parseTime(proposed[index]!.time)) ?? null,
     change: changes.get(slide.id) ?? null
   }));
+  const revision = createHash('sha256')
+    .update(JSON.stringify([rows, [...targets], conflict]))
+    .digest('hex');
   return { revision, rows, changes, conflict };
 }
 
@@ -60,6 +62,8 @@ export async function writeTimingTargets(deck: Deck, targets: ReadonlyMap<string
     sections: ReturnType<typeof parseSingleFileSlideSections>;
     edits: { start: number; end: number; replacement: string }[];
   }>();
+  const earlierFiles: string[] = [];
+  const remainingFiles: string[] = [];
   for (const slide of deck.slides) {
     const target = targets.get(slide.id);
     if (target === undefined) continue;
@@ -79,6 +83,9 @@ export async function writeTimingTargets(deck: Deck, targets: ReadonlyMap<string
     }
     if (deck.config.source.type === 'folder') {
       if (staged.ids.length > 0) throw new Error('Selected slides share the same Markdown file.');
+      const before = parseTime(slide.time);
+      const after = parseTime(target);
+      (before !== undefined && after !== undefined && after < before ? earlierFiles : remainingFiles).push(file);
       staged.edits.push({
         start: 0, end: staged.source.length,
         replacement: patchTime(staged.source, slide.metadata, target, false)
@@ -100,8 +107,14 @@ export async function writeTimingTargets(deck: Deck, targets: ReadonlyMap<string
     throw new Error('Slide order or timing markers changed during writeback. Refresh the preview.');
   }
 
+  // Lower targets from the start, then raise or insert them from the end.
+  // This keeps the written targets in order if a later file fails to save.
+  const writeOrder = deck.config.source.type === 'folder'
+    ? [...earlierFiles, ...remainingFiles.reverse()]
+    : [...files.keys()];
   const applied: string[] = [];
-  for (const [file, change] of files) {
+  for (const file of writeOrder) {
+    const change = files.get(file)!;
     let output = change.source;
     for (const edit of change.edits.sort((a, b) => b.start - a.start)) {
       output = output.slice(0, edit.start) + edit.replacement + output.slice(edit.end);

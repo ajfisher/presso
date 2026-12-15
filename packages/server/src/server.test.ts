@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { compileDeck, previewTimingTargets, writeTimingTargets } from '@ajfisher/presso-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clampStateBuildStep, clampStateIndex, controlUrlsFromTailscaleServeStatus, startDevServer, type DevServer } from './server.js';
 
 const tmpRoots: string[] = [];
@@ -280,7 +281,7 @@ describe('dev server slide editing', () => {
 });
 
 describe('rehearsal timing targets', () => {
-  it('previews interpolation, preserves folder source, and detects changes to retained markers', async () => {
+  it('previews conflicts and weighted interpolation before changing folder source', async () => {
     const root = await createFolderDeck();
     const intro = path.join(root, 'slides/001-intro.md');
     const middle = path.join(root, 'slides/002-middle.md');
@@ -309,16 +310,60 @@ describe('rehearsal timing targets', () => {
     const preview = await (await send('POST', payload)).json();
     expect(preview.rows[1]).toMatchObject({ authored: null, current: 105, proposed: 120, change: null });
 
+    const descending = { ...payload, targets: [{ id: 'intro', seconds: 240 }] };
+    const conflictResponse = await send('POST', descending);
+    expect(conflictResponse.status).toBe(200);
+    const conflict = await conflictResponse.json();
+    expect(conflict.conflict).toContain('earlier than');
+    expect(conflict.rows[0]).toMatchObject({ proposed: 240, change: '4:00' });
+    expect(conflict.rows[1]).toMatchObject({ proposed: null });
+    expect((await send('PUT', { ...descending, revision: conflict.revision })).status).toBe(400);
+
+    const notedMiddle = middleSource + `\n:::notes\n${Array(22).fill('word').join(' ')}\n:::\n`;
+    await fs.writeFile(middle, notedMiddle);
+    const weighted = await (await send('POST', payload)).json();
+    expect(weighted.rows[1]).toMatchObject({ current: 143, proposed: 150 });
+    expect((await send('PUT', { ...payload, revision: preview.revision })).status).toBe(409);
+    expect(await fs.readFile(intro, 'utf8')).toBe(introSource);
+
     const changedClosing = closingSource.replace('3:00', '3:30');
     await fs.writeFile(closing, changedClosing);
-    expect((await send('PUT', { ...payload, revision: preview.revision })).status).toBe(409);
+    expect((await send('PUT', { ...payload, revision: weighted.revision })).status).toBe(409);
     expect(await fs.readFile(intro, 'utf8')).toBe(introSource);
 
     const refreshed = await (await send('POST', payload)).json();
     expect(await (await send('PUT', { ...payload, revision: refreshed.revision })).json()).toEqual({ applied: ['intro'] });
     expect(await fs.readFile(intro, 'utf8')).toBe(introSource.replace('0:30', '1:00'));
-    expect(await fs.readFile(middle, 'utf8')).toBe(middleSource);
+    expect(await fs.readFile(middle, 'utf8')).toBe(notedMiddle);
     expect(await fs.readFile(closing, 'utf8')).toBe(changedClosing);
+  });
+
+  it.each([
+    { direction: 'later', original: ['1:00', '2:00'], proposed: [180, 240], saved: 'closing', pending: 'intro' },
+    { direction: 'earlier', original: ['3:00', '4:00'], proposed: [60, 120], saved: 'intro', pending: 'closing' }
+  ])('can retry a partial folder write when targets move $direction', async ({ original, proposed, saved, pending }) => {
+    const root = await createFolderDeck();
+    const slideIds = ['intro', 'closing'];
+    await Promise.all([
+      fs.writeFile(path.join(root, 'slides/001-intro.md'), `---\ntime: "${original[0]}"\n---\n# Intro\n`),
+      fs.writeFile(path.join(root, 'slides/002-closing.md'), `---\ntime: "${original[1]}"\n---\n# Closing\n`)
+    ]);
+    const targets = new Map(slideIds.map((id, index) => [id, proposed[index]!]));
+    const deck = await compileDeck(root);
+    const plan = previewTimingTargets(deck, slideIds, targets);
+    const rename = fs.rename.bind(fs);
+    const save = vi.spyOn(fs, 'rename').mockImplementationOnce(rename).mockRejectedValueOnce(new Error('The second save failed.'));
+    try {
+      expect(await writeTimingTargets(deck, plan.changes)).toEqual({ applied: [saved], error: 'The second save failed.' });
+    } finally {
+      save.mockRestore();
+    }
+    const partial = await compileDeck(root);
+    expect(partial.slides.map((slide) => slide.targetTimeSeconds)).toEqual([60, 240]);
+
+    const refreshed = previewTimingTargets(partial, slideIds, targets);
+    expect(await writeTimingTargets(partial, refreshed.changes)).toEqual({ applied: [pending] });
+    expect((await compileDeck(root)).slides.map((slide) => slide.targetTimeSeconds)).toEqual(proposed);
   });
 });
 
