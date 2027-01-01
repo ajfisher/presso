@@ -10,7 +10,8 @@ Presso supports two equivalent ways to author a deck.
 
 ## Single-File Decks
 
-A single-file deck uses one `slides.md` file:
+Create a single-file workshop with `npm create presso@latest my-talk -- --single-file`.
+The deck uses one `slides.md` file
 
 ```text
 my-talk/

@@ -37,7 +37,7 @@ presso publish s3 <bucket-name> [directory] [--exclude-file=file]
 presso deploy [deckDir] [--yes]
 presso slide add [deckDir]
 presso order init|check|append [deckDir]
-presso create <directory>
+presso create <directory> [--single-file]
 presso migrate reveal <source> <target>
 ```
 
