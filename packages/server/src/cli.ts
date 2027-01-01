@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { parseCreateArgs } from '@ajfisher/presso-create';
 import { startDevServer } from './server.js';
 import { addSlide, buildStatic, createDeck, deploy, exportPdf, exportPdfs, exportTranscript, migrateRevealDeck, orderAppend, orderCheck, orderInit } from './commands.js';
 import { parsePublishArgs, publishS3 } from './publish.js';
@@ -95,9 +96,8 @@ async function main(command = 'help', args: string[]): Promise<void> {
     return;
   }
   if (command === 'create') {
-    const target = args[0];
-    if (!target) throw new Error('Usage: presso create <directory>');
-    await createDeck(target);
+    const { target, singleFile } = parseCreateArgs(args, 'Usage: presso create <directory> [--single-file]');
+    await createDeck(target, { singleFile });
     return;
   }
   if (command === 'migrate' && args[0] === 'reveal') {
@@ -270,6 +270,6 @@ function printHelp(): void {
   presso deploy [deckDir] [--yes]
   presso slide add [deckDir]
   presso order init|check|append [deckDir]
-  presso create <directory>
+  presso create <directory> [--single-file]
   presso migrate reveal <source> <target>`);
 }

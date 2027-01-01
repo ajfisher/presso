@@ -46,13 +46,31 @@ try {
   assert.equal(manifest.name, 'my-talk');
   assert.equal(manifest.devDependencies['@ajfisher/presso-server'], `^${version}`);
   assert.equal(manifest.scripts.dev, 'presso dev');
-  assert.deepEqual(await fs.readdir(path.join(deck, 'slides')), [
-    '001-title.md', '002-content.md', '003-notes.md'
-  ]);
+  assert.equal((await fs.readdir(path.join(deck, 'slides'))).length, 12);
   for (const file of ['presso.config.ts', 'theme.css', 'README.md']) {
     await fs.access(path.join(deck, file));
   }
   console.log('npm create generated a deck with a published semver dependency');
+
+  const cli = path.join(root, 'packages/server/dist/cli.js');
+  await run(process.execPath, [cli, 'build', deck]);
+  const single = path.join(tmp, 'one-file');
+  await run('npm', [...createArgs, 'one-file', '--', '--single-file']);
+  await fs.access(path.join(single, 'slides.md'));
+  await run(process.execPath, [cli, 'build', single]);
+  const workshop = await readJson(path.join(deck, 'dist/deck.json'));
+  assert.deepEqual(await readJson(path.join(single, 'dist/deck.json')), workshop);
+  assert.equal(workshop.slides.length, 12);
+  assert.equal(workshop.notes.public, false);
+  assert.ok(workshop.slides.every(slide => !('notesHtml' in slide)));
+  for (const asset of [
+    'bridge.webp', 'folded.webp', 'slice.webp', 'bridge.svg', 'editor.png', 'presenter.png', 'steps.png',
+    'fonts/bricolage-grotesque.woff2', 'fonts/instrument-sans.woff2',
+    'fonts/bricolage-grotesque-OFL.txt', 'fonts/instrument-sans-OFL.txt'
+  ]) {
+    await fs.access(path.join(single, 'dist/assets', asset));
+  }
+  console.log('Both workshop formats build the same public deck with local assets');
 
   const title = path.join(deck, 'slides/001-title.md');
   await fs.writeFile(title, '# Keep my existing slide\n');
@@ -68,8 +86,6 @@ try {
   assert.equal(legacy.devDependencies['@ajfisher/presso-server'], `^${version}`);
   console.log('Both entry points work; existing slide content is protected');
 
-  const cli = path.join(root, 'packages/server/dist/cli.js');
-  await run(process.execPath, [cli, 'build', deck]);
   await run(process.execPath, [cli, 'transcript', deck]);
   for (const file of ['dist/index.html', 'dist/_presso/presso.css', 'dist/_presso/presso-runtime.js', 'transcript.md']) {
     await fs.access(path.join(deck, file));

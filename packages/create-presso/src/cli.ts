@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { createDeck } from '@ajfisher/presso-create';
+import { createDeck, parseCreateArgs } from '@ajfisher/presso-create';
 
-const target = process.argv[2];
-if (!target) {
-  console.error('Usage: npm create presso@latest <directory>');
-  process.exit(1);
+try {
+  const { target, singleFile } = parseCreateArgs(process.argv.slice(2),
+    'Usage: npm create presso@latest <directory> [--single-file]');
+  await createDeck(target, { singleFile });
+  console.log(`Created Presso deck in ${target}`);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
 }
-
-await createDeck(target);
-console.log(`Created Presso deck in ${target}`);

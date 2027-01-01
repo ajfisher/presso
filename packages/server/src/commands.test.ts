@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { compileDeck } from '@ajfisher/presso-core';
 import { addSlide, createDeck, migrateRevealDeck, orderCheck, orderInit } from './commands.js';
 import { deckStatsCommand } from './stats.js';
 
@@ -46,7 +47,32 @@ Speak **now**.
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-create-'));
     await createDeck(dir);
     const newSlide = await addSlide(dir);
-    expect(path.basename(newSlide)).toBe('004-untitled.md');
+    expect(path.basename(newSlide)).toBe('013-untitled.md');
+  });
+
+  it('compiles the same workshop with private notes in either source format', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-workshop-'));
+    try {
+      const folder = path.join(root, 'folder');
+      const single = path.join(root, 'single');
+      await createDeck(folder);
+      await createDeck(single, { singleFile: true });
+      await expect(fs.access(path.join(single, 'slides'))).rejects.toThrow();
+      const deck = await compileDeck(folder);
+      const book = await compileDeck(single);
+      expect(deck.config.notes.public).toBe(false);
+      expect(book.config.notes.public).toBe(false);
+      expect(book.slides).toEqual(deck.slides.map(slide => ({ ...slide, sourcePath: 'slides.md' })));
+      expect(deck.slides.every(slide => slide.notesHtml && slide.bodyHtml)).toBe(true);
+      expect(deck.slides.find(slide => slide.id === 'fold')).toMatchObject({
+        buildSteps: 2, bodyHtml: expect.stringContaining('data-part="lemon"')
+      });
+      expect(deck.slides.at(-1)?.targetTimeSeconds).toBe(300);
+      await addSlide(single);
+      expect((await compileDeck(single)).slides).toHaveLength(deck.slides.length + 1);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 
   it('initialises and checks an order file', async () => {
@@ -64,8 +90,7 @@ Speak **now**.
 
     const newSlide = await addSlide(dir);
 
-    expect(path.basename(newSlide)).toBe('004-untitled.md');
-    expect(await fs.readFile(path.join(dir, 'slides.order'), 'utf8')).toContain('slides/004-untitled.md');
+    expect(await fs.readFile(path.join(dir, 'slides.order'), 'utf8')).toContain(`slides/${path.basename(newSlide)}`);
     const result = JSON.parse(await orderCheck(dir));
     expect(result).toEqual({ missing: [], duplicate: [], orphaned: [] });
   });

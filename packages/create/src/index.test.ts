@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createDeck } from './index.js';
+import { createDeck, parseCreateArgs } from './index.js';
 
 describe('createDeck', () => {
   it('creates a numbered folder starter with runnable scripts', async () => {
@@ -17,6 +17,9 @@ describe('createDeck', () => {
     expect(packageJson.name).toBe('my-talk');
     expect(packageJson.scripts).toMatchObject({
       dev: 'presso dev',
+      stats: 'presso stats',
+      check: 'presso check',
+      snapshot: 'presso snapshot',
       build: 'presso build',
       pdf: 'presso pdf',
       transcript: 'presso transcript',
@@ -24,9 +27,19 @@ describe('createDeck', () => {
     });
     expect(packageJson.devDependencies['@ajfisher/presso-server']).toMatch(/^file:/);
 
-    const slides = await fs.readdir(path.join(target, 'slides'));
-    expect(slides).toEqual(['001-title.md', '002-content.md', '003-notes.md']);
+    const slides = (await fs.readdir(path.join(target, 'slides'))).sort();
+    expect(slides).toHaveLength(12);
+    expect(slides[0]).toBe('001-title.md');
+    expect(slides.at(-1)).toBe('012-close.md');
     await expect(fs.access(path.join(target, 'slides.order'))).rejects.toThrow();
+    await expect(fs.access(path.join(target, 'slides.md'))).rejects.toThrow();
+  });
+
+  it('parses single-file requests and rejects ambiguous targets', () => {
+    expect(parseCreateArgs(['My Talk', '--single-file'], 'usage')).toEqual({ target: 'My Talk', singleFile: true });
+    expect(() => parseCreateArgs(['--single-file'], 'usage')).toThrow('usage');
+    expect(() => parseCreateArgs(['one', 'two'], 'usage')).toThrow('usage');
+    expect(() => parseCreateArgs(['talk', '--unknown'], 'usage')).toThrow();
   });
 
   it('uses the package version when no local workspace is available', async () => {

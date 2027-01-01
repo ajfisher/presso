@@ -25,6 +25,10 @@
   },
   "files": [
     "dist",
+    "starter/README.md",
+    "starter/assets",
+    "starter/slides",
+    "starter/theme.css",
     "README.md",
     "LICENSE"
   ],
