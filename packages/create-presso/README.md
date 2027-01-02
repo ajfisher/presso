@@ -13,8 +13,9 @@ npm run dev
 `@ajfisher/presso-create` to generate numbered Markdown slides, a CSS theme,
 local assets, and npm scripts for serving, building, PDF export, and transcripts.
 
-The starter is a five-minute workshop on writing and rehearsing a talk with
-a coding agent. Use `npm create presso@latest my-talk -- --single-file` to
+The starter opens with a paper bridge experiment, then shows how to edit
+the slides, animate the drawing, rehearse and export the talk.
+Use `npm create presso@latest my-talk -- --single-file` to
 keep the workshop in one `slides.md` file. New decks keep notes private by
 default. See the generated README for your first edit and the sharing options.
 

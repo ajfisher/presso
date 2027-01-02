@@ -15,9 +15,10 @@ npm run dev
 
 Open [the deck](http://localhost:3030/) and press **P** for speaker notes.
 The [starter workshop](packages/create/starter/README.md) asks whether a sheet
-of paper can hold a lemon. Try the vote, change the opening line and step
-through a drawing that folds on cue. You and a coding agent can edit the
-same Markdown, HTML, CSS and images. All the artwork and fonts run locally.
+of paper can hold a lemon. Play the first four slides, then try the examples.
+Edit the Markdown, change the theme and step through an inline SVG. Press
+**P** to rehearse with the teleprompter and slide timings. You and a coding
+agent can edit the same files. All the artwork and fonts run locally.
 
 The default is one Markdown file per slide. To start with the whole workshop
 in `slides.md`, use `npm create presso@latest my-talk -- --single-file` in

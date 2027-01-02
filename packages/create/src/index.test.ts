@@ -28,9 +28,9 @@ describe('createDeck', () => {
     expect(packageJson.devDependencies['@ajfisher/presso-server']).toMatch(/^file:/);
 
     const slides = (await fs.readdir(path.join(target, 'slides'))).sort();
-    expect(slides).toHaveLength(12);
+    expect(slides).toHaveLength(15);
     expect(slides[0]).toBe('001-title.md');
-    expect(slides.at(-1)).toBe('012-close.md');
+    expect(slides.at(-1)).toBe('015-close.md');
     await expect(fs.access(path.join(target, 'slides.order'))).rejects.toThrow();
     await expect(fs.access(path.join(target, 'slides.md'))).rejects.toThrow();
   });

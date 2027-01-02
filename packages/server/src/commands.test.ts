@@ -47,7 +47,7 @@ Speak **now**.
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-create-'));
     await createDeck(dir);
     const newSlide = await addSlide(dir);
-    expect(path.basename(newSlide)).toBe('013-untitled.md');
+    expect(path.basename(newSlide)).toBe('016-untitled.md');
   });
 
   it('compiles the same workshop with private notes in either source format', async () => {

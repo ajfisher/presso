@@ -55,8 +55,8 @@ browserDescribe('browser smoke', () => {
       expect(await page.evaluate(() => [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family)))
         .toEqual(expect.arrayContaining(['Bricolage', 'Instrument']));
       expect(await page.evaluate(() => [...document.images].every(image => image.naturalWidth > 0))).toBe(true);
-      await page.goto(server.origin + '/embed/#/5');
-      await expectActiveSlide(page, 5);
+      await page.goto(server.origin + '/embed/#/2');
+      await expectActiveSlide(page, 2);
       const bridge = page.locator('[data-slide-id="fold"]');
       const visibleParts = () => bridge.locator('[data-part]:visible').evaluateAll(parts =>
         parts.map(part => part.getAttribute('data-part')));
@@ -67,6 +67,19 @@ browserDescribe('browser smoke', () => {
       expect(await visibleParts()).toEqual(['pleats', 'lemon']);
       await page.keyboard.press('ArrowLeft');
       expect(await visibleParts()).toEqual(['pleats']);
+      await page.goto(server.origin + '/embed/#/5');
+      await expectActiveSlide(page, 5);
+      const demo = page.locator('[data-slide-id="html"] details');
+      expect(await demo.evaluate(el => el.hasAttribute('open'))).toBe(true);
+      await demo.locator('summary').click();
+      expect(await demo.evaluate(el => el.hasAttribute('open'))).toBe(false);
+      await page.goto(server.origin + '/embed/#/8');
+      await expectActiveSlide(page, 8);
+      const folds = page.locator('[data-slide-id="svg"] [data-part="pleats"]');
+      await page.keyboard.press('ArrowRight');
+      expect(await folds.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(19, 54, 214)');
+      await page.keyboard.press('ArrowRight');
+      expect(await folds.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(19, 23, 39)');
       await page.goto(server.origin + '/print/slides/');
       expect(await visibleParts()).toEqual(['pleats', 'lemon']);
       expect(await page.evaluate(() => [...document.images].every(image => image.naturalWidth > 0))).toBe(true);

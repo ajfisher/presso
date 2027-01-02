@@ -11,10 +11,12 @@ Presso
 
 ![A hand holds a lemon just above a sheet of paper spanning two blue blocks.](./assets/bridge.webp)
 
-Making slides with a coding agent in five minutes.
+One sheet of paper, two blocks and a lemon.
 
 :::notes
-Take a vote before you let go. Who thinks a single sheet of paper can hold that lemon?
+Hands up if you think the paper will hold the lemon.
 
-Keep your hand up if you think you know a trick. Give everyone else a moment to look at the gap.
+Give everyone a moment to vote.
+
+Would you put your phone on it?
 :::

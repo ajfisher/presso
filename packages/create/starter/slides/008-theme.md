@@ -1,6 +1,5 @@
 ---
 id: theme
-title: The image is HTML and the crop is CSS
 layout: two-column
 class: crop
 vars:
@@ -9,11 +8,11 @@ vars:
 
 :::columns
 :::column
-HTML + CSS
+CSS for a single slide
 
-## Get closer.
+## Where’s the lemon?
 
-Markdown gives us an HTML `<img>`. In `theme.css`, we can pick the part of the picture that matters.
+This is the picture from slide four. The `crop` class sets how it fits in the right column.
 
 ```css
 .crop img {
@@ -22,7 +21,7 @@ Markdown gives us an HTML `<img>`. In `theme.css`, we can pick the part of the p
 }
 ```
 
-Try `vars: { focus: 0% }` in Metadata.
+In **Metadata**, change `focus: 90%` to `focus: 0%` and save.
 :::
 
 :::column
@@ -31,7 +30,7 @@ Try `vars: { focus: 0% }` in Metadata.
 :::
 
 :::notes
-This time I want to see where the fruit touches the paper.
+The lemon’s gone, but slide four hasn’t changed.
 
-Pick a layout in the Layout tab. Under Metadata, change `focus` to zero percent and save. The fruit disappears. Put it back at ninety percent. Which detail would you want the back row to see?
+Presso turns `vars` into CSS custom properties on this slide. Put the focus back to ninety per cent.
 :::

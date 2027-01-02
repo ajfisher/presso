@@ -1,16 +1,19 @@
 # Will it hold?
 
-A five-minute Presso workshop built around one question. Everything you see
-is in this directory. Open a terminal here and run
+Can a sheet of paper hold a lemon? The first four slides are a short talk.
+The rest show how to make it, rehearse it and send someone a copy.
+
+Open a terminal in this directory and run
 
 ```sh
 npm install
 npm run dev
 ```
 
-Visit [the deck](http://localhost:3030/) and press Space to advance. Try Back
-with the left arrow. Press **P** for [presenter view](http://localhost:3030/presenter)
-and read the notes alongside the slides. Press **?** for the other shortcuts.
+Open [the deck](http://localhost:3030/). Press Space to advance and the left
+arrow to go back. On slide three, stop after the first fold and take a vote.
+Press **P** for [presenter view](http://localhost:3030/presenter) and **?**
+for shortcuts.
 
 ## Make the first edit
 
@@ -40,27 +43,45 @@ Take a vote. Wait for the last hand to go up.
 :::
 ```
 
-## Take the workshop apart
+## Try the examples
 
 | Find this slide ID | Try this change |
 | --- | --- |
-| `question` | Replace the opening fragment line with just `:::fragment`. The question and caption now get separate clicks. |
-| `brief` | Change the background colour in Metadata. Look for the matching quote layout in `theme.css`. |
-| `span` and `fold` | Find the named parts in `assets/bridge.svg`. The first view selects the flat sheet. In the second, `until` removes it as the pleats appear. The two captions share the drawing's step numbers. Matching `data-morph` names move the blocks between slides. |
-| `theme` | Change `focus` in `vars`. The slide sets a CSS custom property on the HTML Presso renders. |
-| `check` | Change the group's `stagger` to `600ms`. One advance still reveals the whole list. Reduced motion shows it immediately. |
+| `html` | Click the question, then find `<details open>` in the Markdown. Remove `open` to start with the answer hidden. |
+| `layouts` | Pick a built-in layout in the **Layout** tab. For your own layout, give it a name and style it in `theme.css` like `[data-layout="diagram"]`. |
+| `theme` | Change `focus` under `vars` in **Metadata**. This sets `--focus` on one slide. Compare that with changing `--display` in the theme, which changes headings throughout the deck. |
+| `span` and `fold` | Find `data-morph="left"` in `assets/bridge.svg`. The same name in both slides lets Presso move the left block between them. Try changing `presso-morph-duration` on `fold` to `2s`. |
+| `svg` | Change the stroke colour in the `.replay` rule. Advance twice. The selector matches only while the pleats are the current step. |
+| `motion` | Change the group's `stagger` to `600ms`. One advance still reveals the whole list. Reduced motion shows it immediately. |
+
+Here is the drawing from slide three. Presso reads the SVG file and puts
+the shapes in the HTML, where the theme can style and animate them.
+
+```markdown
+::svg{src="./assets/bridge.svg" show="flat" until="flat=1" steps="pleats=1 lemon=2" title="A paper bridge between two blocks."}
+
+:::fragment
+Run the folds from block to block.
+
+Rest the lemon across the ridges.
+:::
+```
+
+The names come from `data-part` in the drawing. Step one hides the flat
+sheet and shows the folds. Step two adds the lemon. The two paragraphs
+share those steps. To slow the landing without adding another click,
+change the duration of the `lower` animation in `theme.css`.
 
 ## Work with a coding agent
 
-Open this folder in your editor. A coding agent with file access can work
-alongside you. Presso itself needs no AI account. Start with your story and
-give the agent a change you can inspect. For example,
+Presso works without an AI account. A coding agent with access to this
+folder can edit the same files you do. Try the example from the talk.
 
 > On the slide with id fold, show a dotted line where the flat sheet was.
 > Keep it visible only during the middle step. Leave my script alone.
 > Run the layout check and show me all three frames before I decide.
 
-Try a second pass on your own draft.
+For a second opinion on your script, try this.
 
 > Read my notes. Flag any sentence you think I couldn't say in one breath.
 > Quote the original next to a shorter option. Leave the files untouched.
@@ -79,12 +100,17 @@ a photo needs to prove something.
   isolate one example. Use `--motion` to capture after animations settle.
 - Checks, snapshots and PDFs need Chrome or Chromium. If Presso can't find a
   browser, run `npx playwright install chromium`.
+- Press **P** in dev mode. On the `present` slide, enlarge the notes with
+  **A+** until the last line sits below the pane. Start the **Teleprompter**
+  and read the first paragraph. It scrolls the remaining text at the words
+  per minute you set. Pause it while the audience votes.
+- Click **Elapsed** at the start of the talk to reset the clock. Compare
+  **Elapsed** with **Target**. A **Delta** of `-0:07` means seven seconds
+  left on this slide. `+0:07` means seven seconds over.
 - On a trusted network, use the presenter phone icon and scan the QR code
-  for `/control`. Put the audience window on the projector and press **F**
-  there. Set the prompter speed in presenter view. Use the timer to practise
-  pauses that a word count misses.
+  for `/control`. Put the audience window on the projector and press **F** there.
 
-## Share deliberately
+## Share the talk
 
 `npm run build` writes the site to `dist/` with interactive builds and an
 `/embed/` route. Serve just that directory. Everything in `assets/` ships,
@@ -103,7 +129,8 @@ slide bodies for a written version.
 ## Credits and reference
 
 The three lemon illustrations were generated for this workshop. The editor,
-presenter and step images are Presso screenshots with sample content.
+presenter, layout and step images are screenshots of the starter. They
+don't update when you edit the talk.
 Bricolage Grotesque and Instrument Sans are bundled via Fontsource under
 the SIL Open Font License. Keep the licences in `assets/fonts/` with them.
 

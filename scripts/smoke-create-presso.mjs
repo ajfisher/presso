@@ -46,7 +46,7 @@ try {
   assert.equal(manifest.name, 'my-talk');
   assert.equal(manifest.devDependencies['@ajfisher/presso-server'], `^${version}`);
   assert.equal(manifest.scripts.dev, 'presso dev');
-  assert.equal((await fs.readdir(path.join(deck, 'slides'))).length, 12);
+  assert.equal((await fs.readdir(path.join(deck, 'slides'))).length, 15);
   for (const file of ['presso.config.ts', 'theme.css', 'README.md']) {
     await fs.access(path.join(deck, file));
   }
@@ -60,11 +60,11 @@ try {
   await run(process.execPath, [cli, 'build', single]);
   const workshop = await readJson(path.join(deck, 'dist/deck.json'));
   assert.deepEqual(await readJson(path.join(single, 'dist/deck.json')), workshop);
-  assert.equal(workshop.slides.length, 12);
+  assert.equal(workshop.slides.length, 15);
   assert.equal(workshop.notes.public, false);
   assert.ok(workshop.slides.every(slide => !('notesHtml' in slide)));
   for (const asset of [
-    'bridge.webp', 'folded.webp', 'slice.webp', 'bridge.svg', 'editor.png', 'presenter.png', 'steps.png',
+    'bridge.webp', 'folded.webp', 'slice.webp', 'bridge.svg', 'editor.png', 'presenter.png', 'steps.png', 'layouts.png',
     'fonts/bricolage-grotesque.woff2', 'fonts/instrument-sans.woff2',
     'fonts/bricolage-grotesque-OFL.txt', 'fonts/instrument-sans-OFL.txt'
   ]) {
