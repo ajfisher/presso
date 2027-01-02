@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 432">
+  <!-- The two piers stay in view. Presso moves them between compositions. -->
+  <defs>
+    <g id="pier">
+      <path fill="#163ced" d="M0 0h122v165H0z"/>
+      <path fill="#041994" d="M122 0l72-57v165l-72 57z"/>
+      <path fill="#698bff" d="M0 0l72-57h122L122 0z"/>
+    </g>
+    <pattern id="grain" width="10" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-30)">
+      <circle cx="3" cy="3" r="1.5" fill="#da8205"/>
+    </pattern>
+  </defs>
+  <g fill="none" stroke="#131727" stroke-linejoin="round" stroke-width="3">
+    <path d="M30 401h700" stroke-dasharray="3 6"/>
+    <g data-morph="left"><use href="#pier" x="59" y="236"/></g>
+    <g data-morph="right"><use href="#pier" x="509" y="236"/></g>
+
+    <path data-part="flat" data-morph="paper" fill="#fff" d="M32 235l72-57h623l-72 57z"/>
+
+    <g data-part="pleats">
+      <path fill="#b6cafc" d="M32 235l9-30h623l-9 30zm18-14 9-30h623l-9 30zm18-14 9-30h623l-9 30zm18-14 9-30h623l-9 30z"/>
+      <path fill="white" d="M41 205l9 16h623l-9-16zm18-14 9 16h623l-9-16zm18-14 9 16h623l-9-16zm18-14 9 15h623l-9-15z"/>
+      <path fill="#cddcff" d="M32 235l9-30h623l-9 30z"/>
+    </g>
+
+    <g data-part="lemon">
+      <path fill="#ffdc21" d="M262 100c-15-2-19-27-1-30 18-4 36-53 112-53 78 0 87 45 116 47 23 2 26 28 5 36-26 10-31 77-117 77-75 0-95-74-115-77z"/>
+      <path fill="url(#grain)" stroke="none" d="M267 96q117 93 229-14c-37 55-57 94-120 94-58 0-90-62-109-80z"/>
+      <path d="M310 68q21-27 54-28m10 0h4" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

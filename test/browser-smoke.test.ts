@@ -5,7 +5,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildStatic, exportPdfs, exportSnapshots } from '@ajfisher/presso-export';
+import { createDeck } from '@ajfisher/presso-create';
+import { buildStatic, checkDeck, exportPdfs, exportSnapshots } from '@ajfisher/presso-export';
 import type { Browser, Page } from 'playwright';
 
 const runBrowserSmoke = process.env.PRESSO_BROWSER_SMOKE === '1';
@@ -35,6 +36,58 @@ browserDescribe('browser smoke', () => {
   afterEach(async () => {
     await Promise.all(tmpRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
   });
+
+  it('fits every workshop step and preserves the bridge reveal in embed and print', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'presso-workshop-'));
+    tmpRoots.push(root);
+    await createDeck(root, { singleFile: true });
+    expect(await checkDeck(root)).toEqual([]);
+    const server = await serveStatic(await buildStatic(root));
+    const { chromium } = await import('playwright');
+    let browser: Browser | undefined;
+    try {
+      browser = await launchBrowser(chromium);
+      const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 844, height: 390 } });
+      await page.goto(server.origin + '/embed/');
+      await expectActiveSlide(page);
+      await expectSlideFitsViewport(page);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family)))
+        .toEqual(expect.arrayContaining(['Bricolage', 'Instrument']));
+      expect(await page.evaluate(() => [...document.images].every(image => image.naturalWidth > 0))).toBe(true);
+      await page.goto(server.origin + '/embed/#/2');
+      await expectActiveSlide(page, 2);
+      const bridge = page.locator('[data-slide-id="fold"]');
+      const visibleParts = () => bridge.locator('[data-part]:visible').evaluateAll(parts =>
+        parts.map(part => part.getAttribute('data-part')));
+      expect(await visibleParts()).toEqual(['flat']);
+      await page.keyboard.press('ArrowRight');
+      expect(await visibleParts()).toEqual(['pleats']);
+      await page.keyboard.press('ArrowRight');
+      expect(await visibleParts()).toEqual(['pleats', 'lemon']);
+      await page.keyboard.press('ArrowLeft');
+      expect(await visibleParts()).toEqual(['pleats']);
+      await page.goto(server.origin + '/embed/#/5');
+      await expectActiveSlide(page, 5);
+      const demo = page.locator('[data-slide-id="html"] details');
+      expect(await demo.evaluate(el => el.hasAttribute('open'))).toBe(true);
+      await demo.locator('summary').click();
+      expect(await demo.evaluate(el => el.hasAttribute('open'))).toBe(false);
+      await page.goto(server.origin + '/embed/#/8');
+      await expectActiveSlide(page, 8);
+      const folds = page.locator('[data-slide-id="svg"] [data-part="pleats"]');
+      await page.keyboard.press('ArrowRight');
+      expect(await folds.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(19, 54, 214)');
+      await page.keyboard.press('ArrowRight');
+      expect(await folds.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(19, 23, 39)');
+      await page.goto(server.origin + '/print/slides/');
+      expect(await visibleParts()).toEqual(['pleats', 'lemon']);
+      expect(await page.evaluate(() => [...document.images].every(image => image.naturalWidth > 0))).toBe(true);
+    } finally {
+      await browser?.close();
+      await server.close();
+    }
+  }, 30000);
 
   it('renders primary static routes with runtime CSS, JS, and nested deck assets', async () => {
     const dist = await buildExampleDeck();

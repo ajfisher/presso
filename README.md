@@ -10,10 +10,22 @@ Create a new deck with npm:
 npm create presso@latest my-talk
 cd my-talk
 npm install
-npm run dev
+presso dev
 ```
 
-Presso creates a normal folder of Markdown slides, CSS theme files, and deck-local assets. The same source can be presented in the browser, opened in speaker view, exported as a static site, turned into PDFs, and converted into transcript Markdown.
+If your shell can't find `presso` after installation, prefix the command
+with `npx` to use the deck's local CLI, for example `npx presso dev`.
+
+Open [the deck](http://localhost:3030/) and press **P** for speaker notes.
+The [starter workshop](packages/create/starter/README.md) asks whether a sheet
+of paper can hold a lemon. Play the first four slides, then try the examples.
+Edit the Markdown, change the theme and step through an inline SVG. Press
+**P** to rehearse with the teleprompter and slide timings. You and a coding
+agent can edit the same files. All the artwork and fonts run locally.
+
+The default is one Markdown file per slide. To start with the whole workshop
+in `slides.md`, use `npm create presso@latest my-talk -- --single-file` in
+place of the first command. Both formats start with private speaker notes.
 
 | Deck | Presenter |
 | --- | --- |
@@ -62,7 +74,10 @@ The example deck lives in `examples/basic`.
 
 Use `make dev DECK=path/to/deck PORT=3031` to run a different local deck. Raw CLI access is available with `make presso ARGS="build examples/basic"` until the package is installed globally or from a generated deck.
 
-Inside this repo, `make create NAME=my-talk` creates the same numbered starter deck with local package links.
+Inside this repo, `make create NAME=my-talk` creates the same numbered starter
+deck with local package links. For a single file use
+`make presso ARGS="create my-talk --single-file"`. Preview either one with
+`make dev DECK=my-talk`.
 
 ## Runtime Shortcuts
 

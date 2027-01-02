@@ -12,13 +12,22 @@ Presso is a Markdown-native web presentation framework for talks, workshops, spe
 npm create presso@latest my-talk
 cd my-talk
 npm install
-npm run dev
+presso dev
 ```
+
+If your shell can't find `presso` after installation, prefix the command
+with `npx` to use the deck's local CLI, for example `npx presso dev`.
 
 `create-presso` wraps this package for npm’s standard create command. The original
 `npx @ajfisher/presso-create@latest my-talk` command and the `createDeck()` API remain supported.
 
-The generated deck uses a `slides/` folder by default:
+Open [the workshop](http://localhost:3030/) and press **P** for the speaker
+script. The deck includes local fonts, original illustrations, Presso
+screenshots and an SVG you can take apart. Speaker notes start private.
+
+Use `npm create presso@latest my-talk -- --single-file` or
+`createDeck('my-talk', { singleFile: true })` for one `slides.md` file.
+The default folder deck has this structure
 
 ```text
 my-talk/
@@ -28,13 +37,16 @@ my-talk/
   assets/
 ```
 
-## Generated Scripts
+## Presso Commands
 
-- `npm run dev`: serve the deck locally with live browser routes.
-- `npm run build`: write a static deck to `dist/`.
-- `npm run pdf`: export slide PDFs.
-- `npm run transcript`: export publishing-ready Markdown.
-- `npm run deploy`: run the configured deploy command.
+- `presso dev` serves the deck locally with live browser routes.
+- `presso stats` estimates pacing from notes and builds.
+- `presso check` checks each step for layout issues.
+- `presso snapshot --steps=all --sheet` makes a review sheet.
+- `presso build` writes a static deck to `dist/`.
+- `presso pdf` exports slide PDFs.
+- `presso transcript` exports a Markdown transcript.
+- `presso deploy` runs the configured deploy command.
 
 ## Related Docs
 

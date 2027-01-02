@@ -1,9 +1,22 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const starter = fileURLToPath(new URL('../starter/', import.meta.url));
 
 export interface CreateDeckOptions {
   cwd?: string;
   serverDependency?: string;
+  singleFile?: boolean;
+}
+
+export function parseCreateArgs(args: string[], usage: string) {
+  const { positionals, values } = parseArgs({
+    args, allowPositionals: true, options: { 'single-file': { type: 'boolean' } }
+  });
+  if (positionals.length !== 1 || !positionals[0]) throw new Error(usage);
+  return { target: positionals[0], singleFile: values['single-file'] ?? false };
 }
 
 export async function createDeck(targetDir: string, options: CreateDeckOptions = {}): Promise<void> {
@@ -12,14 +25,16 @@ export async function createDeck(targetDir: string, options: CreateDeckOptions =
   if (existing && existing.length > 0) {
     throw new Error(`Target directory is not empty: ${root}`);
   }
-  await fs.mkdir(path.join(root, 'slides'), { recursive: true });
-  await fs.mkdir(path.join(root, 'assets'), { recursive: true });
+  await fs.mkdir(root, { recursive: true });
   const serverDependency = options.serverDependency ?? await resolveServerDependency(root, options.cwd ?? process.cwd());
   await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({
     name: packageName(path.basename(root)),
     type: 'module',
     scripts: {
       dev: 'presso dev',
+      stats: 'presso stats',
+      check: 'presso check',
+      snapshot: 'presso snapshot',
       build: 'presso build',
       pdf: 'presso pdf',
       transcript: 'presso transcript',
@@ -29,12 +44,32 @@ export async function createDeck(targetDir: string, options: CreateDeckOptions =
       '@ajfisher/presso-server': serverDependency
     }
   }, null, 2) + '\n');
-  await fs.writeFile(path.join(root, 'presso.config.ts'), `export default {\n  title: 'New Presso Deck',\n  author: 'ajfisher',\n  source: { type: 'folder', path: './slides' },\n  theme: './theme.css',\n  notes: { public: 'toggle', defaultPrintLayout: 'page' }\n};\n`);
-  await fs.writeFile(path.join(root, 'theme.css'), `:root { --presso-accent: #ff5e9a; }\n`);
-  await fs.writeFile(path.join(root, 'slides/001-title.md'), `---\nid: title\nlayout: title\ntime: \"0:00\"\n---\n\n# New Presso Deck\n\n:::notes\nOpening notes go here.\n:::\n`);
-  await fs.writeFile(path.join(root, 'slides/002-content.md'), `---\nid: content\nlayout: bullets\n---\n\n## Main idea\n\n- One\n- Two\n- Three\n\n:::notes\nTalk through the main idea.\n:::\n`);
-  await fs.writeFile(path.join(root, 'slides/003-notes.md'), `---\nid: notes\nlayout: statement\n---\n\n## Notes are Markdown\n\n:::notes\nSpeaker notes support **Markdown**.\n:::\n`);
-  await fs.writeFile(path.join(root, 'README.md'), `# New Presso Deck\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\nSlides live in \`slides/\` and use numeric filenames for ordering. No \`slides.order\` file is required unless you want manual ordering later.\n`);
+  const source = options.singleFile
+    ? "{ type: 'file', path: './slides.md' }"
+    : "{ type: 'folder', path: './slides' }";
+  await fs.writeFile(path.join(root, 'presso.config.ts'), `export default {
+  title: 'Will it hold?',
+  author: 'Presso',
+  source: ${source},
+  theme: './theme.css',
+  timing: { length: '5:00' },
+  notes: { public: false, defaultPrintLayout: 'page' }
+};
+`);
+  for (const file of ['assets', 'theme.css', 'README.md']) {
+    await fs.cp(path.join(starter, file), path.join(root, file), { recursive: true });
+  }
+  const slides = path.join(starter, 'slides');
+  if (options.singleFile) {
+    const files = (await fs.readdir(slides)).filter(file => file.endsWith('.md')).sort();
+    const sections = [];
+    for (const file of files) {
+      sections.push('::slide\n' + await fs.readFile(path.join(slides, file), 'utf8'));
+    }
+    await fs.writeFile(path.join(root, 'slides.md'), sections.join('\n'));
+  } else {
+    await fs.cp(slides, path.join(root, 'slides'), { recursive: true });
+  }
 }
 
 async function resolveServerDependency(targetDir: string, cwd: string): Promise<string> {
