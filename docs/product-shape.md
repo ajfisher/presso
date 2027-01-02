@@ -9,9 +9,10 @@ speakers through a small npm-based workflow. The ideal experience is:
 ```bash
 npm create presso@latest my-talk
 cd my-talk
-npm run dev
-npm run pdf
-npm run deploy
+npm install
+presso dev
+presso pdf
+presso deploy
 ```
 
 ## Goals

@@ -7,8 +7,11 @@ Open a terminal in this directory and run
 
 ```sh
 npm install
-npm run dev
+presso dev
 ```
+
+If your shell can't find `presso` after installation, prefix the command
+with `npx` to use the deck's local CLI, for example `npx presso dev`.
 
 Open [the deck](http://localhost:3030/). Press Space to advance and the left
 arrow to go back. On slide three, stop after the first fold and take a vote.
@@ -92,10 +95,10 @@ a photo needs to prove something.
 
 ## Rehearse and review
 
-- `npm run stats` estimates speaking time and lists builds. Each `time` is
+- `presso stats` estimates speaking time and lists builds. Each `time` is
   a cumulative **finish** target. Presso uses note length to divide time
   between markers. Update the final marker and `timing.length` for your slot.
-- `npm run check` checks layout at every step. `npm run snapshot -- --steps=all --sheet`
+- `presso check` checks layout at every step. `presso snapshot --steps=all --sheet`
   produces a review sheet in `snapshots/index.html`. Add `--slides=fold` to
   isolate one example. Use `--motion` to capture after animations settle.
 - Checks, snapshots and PDFs need Chrome or Chromium. If Presso can't find a
@@ -112,7 +115,7 @@ a photo needs to prove something.
 
 ## Share the talk
 
-`npm run build` writes the site to `dist/` with interactive builds and an
+`presso build` writes the site to `dist/` with interactive builds and an
 `/embed/` route. Serve just that directory. Everything in `assets/` ships,
 including unused files. Remove example images you no longer need.
 
@@ -120,10 +123,10 @@ including unused files. Remove example images you no longer need.
 Markdown transcript omit the script. Both `'toggle'` and `'visible'`
 publish it. The former hides it initially. Keep the dev server private.
 
-`npm run pdf` writes final frames to `slides.pdf`. Local speaker, notes
+`presso pdf` writes final frames to `slides.pdf`. Local speaker, notes
 and handout PDFs **include** the script even with private notes. For a
-rehearsal copy run `npm run pdf -- --layout=speaker`.
-`npm run transcript -- --profile=full` gives you editable Markdown with
+rehearsal copy run `presso pdf --layout=speaker`.
+`presso transcript --profile=full` gives you editable Markdown with
 slide bodies for a written version.
 
 ## Credits and reference

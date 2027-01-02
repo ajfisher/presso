@@ -10,9 +10,9 @@ After the talk
 ## What should I send?
 
 :::fragment{as="group" stagger="180ms"}
-- **Static HTML** `npm run build` <span>Serve <code>dist/</code> to keep the build steps and interactions.</span>
-- **Slide PDF** `npm run pdf` <span>Get the final frame of each slide in <code>slides.pdf</code>.</span>
-- **Transcript** `npm run transcript` <span>Edit the reading copy in <code>transcript.md</code>.</span>
+- **Static HTML** `presso build` <span>Serve <code>dist/</code> to keep the build steps and interactions.</span>
+- **Slide PDF** `presso pdf` <span>Get the final frame of each slide in <code>slides.pdf</code>.</span>
+- **Transcript** `presso transcript` <span>Edit the reading copy in <code>transcript.md</code>.</span>
 :::
 
 `notes.public: false` keeps your script out of the site and transcript. Both `'toggle'` and `'visible'` publish it.

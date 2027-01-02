@@ -23,5 +23,5 @@ We’re seven seconds over. With a negative delta we’d still have time left.
 :::notes
 Click **Elapsed** to reset the clock when you start.
 
-Slide four ends at one minute. Presso estimates the targets in between from the length of your notes. Try `npm run stats`.
+Slide four ends at one minute. Presso estimates the targets in between from the length of your notes. Try `presso stats`.
 :::

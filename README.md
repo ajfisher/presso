@@ -10,8 +10,11 @@ Create a new deck with npm:
 npm create presso@latest my-talk
 cd my-talk
 npm install
-npm run dev
+presso dev
 ```
+
+If your shell can't find `presso` after installation, prefix the command
+with `npx` to use the deck's local CLI, for example `npx presso dev`.
 
 Open [the deck](http://localhost:3030/) and press **P** for speaker notes.
 The [starter workshop](packages/create/starter/README.md) asks whether a sheet

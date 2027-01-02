@@ -12,10 +12,10 @@ You and a coding agent can edit the same files. Try asking for this change.
 
 Check all three frames. Does the line help you see how much height the folds add?
 
-`npm run snapshot -- --slides=fold --steps=all --sheet`
+`presso snapshot --slides=fold --steps=all --sheet`
 
 :::notes
 A coding agent can edit the same Markdown, CSS and artwork you do.
 
-Ask it to run `npm run check` for overflow. Open `snapshots/index.html`. Has the line gone by the time the lemon lands?
+Ask it to run `presso check` for overflow. Open `snapshots/index.html`. Has the line gone by the time the lemon lands?
 :::

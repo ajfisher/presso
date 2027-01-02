@@ -12,7 +12,7 @@ Editing a slide
 
 Presso turns Markdown into HTML slides.
 
-Run `npm run dev` and double-click the first slide. In **Body**, try `# Any bets?` and save.
+Start `presso dev` and double-click the first slide. In **Body**, try `# Any bets?` and save.
 :::
 
 :::column

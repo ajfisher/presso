@@ -143,8 +143,11 @@ After packages are published, deck authors should be able to run:
 npm create presso@latest my-talk
 cd my-talk
 npm install
-npm run dev
+presso dev
 ```
+
+If your shell can't find `presso` after installation, prefix the command
+with `npx` to use the deck's local CLI, for example `npx presso dev`.
 
 `npm create presso` resolves to the unscoped `create-presso` package, whose CLI
 calls the existing `@ajfisher/presso-create` implementation. The original

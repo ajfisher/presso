@@ -6,8 +6,11 @@ Create a Markdown-native Presso presentation with npm:
 npm create presso@latest my-talk
 cd my-talk
 npm install
-npm run dev
+presso dev
 ```
+
+If your shell can't find `presso` after installation, prefix the command
+with `npx` to use the deck's local CLI, for example `npx presso dev`.
 
 `create-presso` is the command-line entry point for `npm create presso`. It uses
 `@ajfisher/presso-create` to generate numbered Markdown slides, a CSS theme,
